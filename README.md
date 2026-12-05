@@ -1,23 +1,23 @@
 # Pulse – a light iOS music player
 
-Pulse is a SwiftUI music player for your own audio files (mp3, m4a, aac, wav, aiff, flac, caf), made to look and feel like Apple Music on iOS 26.
+Pulse is a SwiftUI music player for your own audio files (mp3, m4a, aac, wav, aiff, flac, caf), with its own look: a dark "studio" style with cream text, one signal-orange accent, tall compressed headings, mono labels and a spinning vinyl record in the player (iOS 26).
 It needs no Mac to build: GitHub Actions makes the app, and you sideload it with AltStore or Sideloadly.
 
 ## Features
 
-- **Library:** one Songs screen with a large title, a pull-down search bar, sort (title, artist, recently added), a favorites filter and Play / Shuffle buttons. Playback follows the list you're looking at
+- **Library:** one screen with the PULSE bar on top (its dot pulses while music plays), a big SONGS heading with the count, a search field, chips for Favorites and sort (A–Z, Artist, New) and Play / Shuffle buttons. Playback follows the list you're looking at
 - **Adding music:** **+** opens Files, and "Open with Pulse" works from AirDrop or Files. Songs are copied in at their original quality, untouched
 - **Private storage:** songs live in a folder inside the app (Library/Application Support/Music) that the Files app doesn't show. Songs from older versions are moved there by themselves
-- **Mini player:** a floating Liquid Glass pill like Apple Music's. Swipe left/right to skip, up to open the player
+- **Deck (mini player):** docked at the bottom with an orange play button and a thin progress line. Swipe left/right to skip, up to open the player
 - **Full player:**
   - full screen (color reaches under the notch), drag down to close
-  - big cover that shrinks when paused
-  - background color taken from the cover (or plain gray in Settings)
-  - scrub bar, volume bar, and Apple Music's bottom row: Lyrics, AirPlay with the speaker's name, Queue
+  - the cover is a record sleeve: while playing, the record slides out and spins; pause and it slides back in (tap the sleeve to play/pause)
+  - a glow behind it taken from the cover's color (or plain gray in Settings)
+  - a waveform scrubber, shuffle · previous · play · next · repeat, volume, and a dock: Lyrics, output (AirPlay/Bluetooth with the device's name), Queue
   - embedded lyrics (ID3 / iTunes tags)
   - ⋯ menu with Share, Sleep Timer and Delete
-- **Up Next queue:** inside the player, with shuffle and repeat on top. Swipe a song right for Play Next, or use Add to Queue. Drag the ≡ handles to reorder anything coming up.
-- **Playing bars** on the current song's cover: 5 bars from bass (left) to treble (right), from a live FFT of the song
+- **Up Next queue:** inside the player. Swipe a song right for Play Next, or use Add to Queue. Drag the ≡ handles to reorder anything coming up.
+- **Playing bars** on the current song's cover: 7 orange bars from bass (left) to treble (right), from a live FFT of the song
 - **Gapless playback and crossfade (0–12 s):** the next song is loaded ahead and starts on the exact end of the current one, or blends in
 - **Song Stats** in every song's ⋯ menu: plays, time, rank, first and last played, file details
 - **Sleep timer:** 15 to 60 min or end of song, with a soft fade-out

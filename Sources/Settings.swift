@@ -3,8 +3,8 @@ import UniformTypeIdentifiers
 
 // MARK: - Settings
 
-/// The gear button. Cards instead of a plain list: your listening on top, then each group of options as one
-/// rounded card, with small live previews (crossfade, player color) so every setting shows what it does.
+/// The gear button. Your listening as a big orange block on top, then each group of options as a dark card,
+/// with small live previews (crossfade, player color) so every setting shows what it does.
 struct SettingsView: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
@@ -20,7 +20,7 @@ struct SettingsView: View {
     @State private var storage: Int64?
 
     /// Shown in the "From Cover" preview when nothing is playing.
-    private static let samplePurple = Color(hue: 0.74, saturation: 0.55, brightness: 0.4)
+    private static let sampleColor = Color(hue: 0.58, saturation: 0.55, brightness: 0.42)
 
     var body: some View {
         NavigationStack {
@@ -32,7 +32,7 @@ struct SettingsView: View {
 
                     SettingsGroup("Playback") {
                         SettingsCard {
-                            SettingsToggle(icon: "shuffle", colors: [.orange, .pink], title: "Always Shuffle",
+                            SettingsToggle(icon: "shuffle", title: "Always Shuffle",
                                            subtitle: "Every song you tap plays shuffled", isOn: $alwaysShuffle)
                             CardDivider()
                             CrossfadeControl(seconds: $crossfade)
@@ -42,15 +42,15 @@ struct SettingsView: View {
                     SettingsGroup("Look and Feel") {
                         SettingsCard {
                             PlayerLookPicker(coverColor: $coverColor,
-                                             sample: player.current == nil ? Self.samplePurple : player.background)
+                                             sample: player.current == nil ? Self.sampleColor : player.background)
                             CardDivider()
-                            SettingsToggle(icon: "hand.tap.fill", colors: [.teal, .blue], title: "Haptics",
+                            SettingsToggle(icon: "hand.tap.fill", title: "Haptics",
                                            subtitle: "Little taps on buttons and swipes", isOn: $haptics)
                         }
                     }
 
                     SettingsGroup("Backup", footer: "Export saves your listening stats as a file (Files, iCloud Drive, AirDrop). Import brings them back, on this iPhone or a new one.") {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             Button {
                                 player.logListening()
                                 exportDoc = StatsDocument(data: player.stats.exported())
@@ -82,7 +82,7 @@ struct SettingsView: View {
                     }
 
                     SettingsGroup("Library") {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             LibraryStat(icon: "music.note", value: "\(player.tracks.count)",
                                         label: player.tracks.count == 1 ? "Song" : "Songs")
                             LibraryStat(icon: "star.fill", value: "\(player.favorites.count)",
@@ -99,9 +99,11 @@ struct SettingsView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 30)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.ink)
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { NavCaption("Settings") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", systemImage: "checkmark") { dismiss() }
                 }
@@ -121,6 +123,7 @@ struct SettingsView: View {
             }
         }
         .tint(.pulse)
+        .presentationBackground(Color.ink)
         .onAppear { player.logListening() }
         .task(id: player.tracks.count) { storage = await player.storageUsed() }
         .onChange(of: alwaysShuffle) { _, on in
@@ -136,7 +139,7 @@ struct SettingsView: View {
 
 // MARK: - Building blocks
 
-/// A bold heading over a card or a row of tiles, with optional small print under it.
+/// A short orange rule and a spaced-out mono heading over a card or a row of tiles, with optional small print under it.
 struct SettingsGroup<Content: View>: View {
     let title: String
     let footer: String?
@@ -150,16 +153,23 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.title3.bold())
-                .padding(.leading, 4)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Rectangle().fill(Color.pulse).frame(width: 14, height: 2)
+                Text(title)
+                    .font(.mono(12, .bold))
+                    .tracking(2.2)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.paper.opacity(0.85))
+            }
+            .padding(.leading, 2)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             content
             if let footer {
                 Text(footer)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
+                    .foregroundStyle(.white.opacity(0.42))
+                    .padding(.horizontal, 2)
             }
         }
     }
@@ -171,34 +181,37 @@ struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content }
             .padding(.horizontal, 16)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
+            .card()
     }
 }
 
-/// Lines up with the text, not the icon, like the system's own dividers.
+/// Lines up with the text, not the icon.
 struct CardDivider: View {
-    var body: some View { Divider().padding(.leading, 46) }
+    var inset: CGFloat = 46
+    var body: some View {
+        Rectangle()
+            .fill(.white.opacity(0.07))
+            .frame(height: 1)
+            .padding(.leading, inset)
+    }
 }
 
-/// A small colored square with a white symbol.
+/// A small square with an orange symbol.
 struct IconTile: View {
     let systemImage: String
-    let colors: [Color]
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(Color.pulse)
             .frame(width: 32, height: 32)
-            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: .rect(cornerRadius: 9, style: .continuous))
+            .background(Color.pulse.opacity(0.14), in: .rect(cornerRadius: 9, style: .continuous))
             .accessibilityHidden(true)
     }
 }
 
 private struct SettingsToggle: View {
     let icon: String
-    let colors: [Color]
     let title: String
     let subtitle: String
     @Binding var isOn: Bool
@@ -206,10 +219,10 @@ private struct SettingsToggle: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: 14) {
-                IconTile(systemImage: icon, colors: colors)
+                IconTile(systemImage: icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                    Text(title).font(.system(size: 16, weight: .medium))
+                    Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.45))
                 }
             }
         }
@@ -243,43 +256,46 @@ private struct ListeningCard: View {
         let top = max(week.max() ?? 0, 60)
         let streak = StatsView.streak(stats)
         HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Your Listening", systemImage: "waveform")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                Text(stats.seconds < 1 ? "Nothing yet" : StatsView.big(stats.seconds))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Your Listening")
+                    .font(.mono(11, .bold))
+                    .tracking(2)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.ink.opacity(0.7))
+                Text(stats.seconds < 1 ? "NOTHING YET" : StatsView.big(stats.seconds).uppercased())
+                    .font(.display(46))
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.5)
                 Label(streak == 1 ? "1 day streak" : "\(streak) day streak", systemImage: "flame.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .font(.mono(11, .bold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.ink.opacity(0.75))
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 5) {
                 ForEach(0..<7, id: \.self) { i in
-                    Capsule()
-                        .fill(.white.opacity(i == 6 ? 1 : 0.5))
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color.ink.opacity(i == 6 ? 1 : 0.3))
                         .frame(width: 8, height: CGFloat(max(6, 58 * week[i] / top)))
                 }
             }
             .frame(height: 58, alignment: .bottom)
             .accessibilityHidden(true)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.white.opacity(0.7))
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: 14, weight: .black))
+                .foregroundStyle(Color.ink)
         }
         .padding(18)
         .background {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(LinearGradient(colors: [.iconPink, .iconPurple], startPoint: .topLeading, endPoint: .bottomTrailing))
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.pulse)
                 .overlay(alignment: .topTrailing) {
-                    Circle().fill(.white.opacity(0.12)).frame(width: 160, height: 160).offset(x: 50, y: -70)
+                    Circle().stroke(Color.ink.opacity(0.08), lineWidth: 18).frame(width: 170, height: 170).offset(x: 60, y: -80)
                 }
-                .clipShape(.rect(cornerRadius: 26, style: .continuous))
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
         }
-        .contentShape(.rect(cornerRadius: 26))
+        .contentShape(.rect(cornerRadius: 24))
         .accessibilityElement(children: .combine)
     }
 }
@@ -292,16 +308,16 @@ private struct CrossfadeControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                IconTile(systemImage: "wave.3.right", colors: [.cyan, .blue])
+                IconTile(systemImage: "wave.3.right")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Crossfade")
+                    Text("Crossfade").font(.system(size: 16, weight: .medium))
                     Text(seconds < 1 ? "Off: songs play back to back, gapless" : "Each song blends into the next")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.45))
                 }
                 Spacer(minLength: 8)
-                Text(seconds < 1 ? "Gapless" : "\(Int(seconds)) s")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                Text(seconds < 1 ? "GAPLESS" : "\(Int(seconds)) S")
+                    .font(.mono(12, .bold))
                     .foregroundStyle(Color.pulse)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -330,28 +346,28 @@ private struct CrossfadeDiagram: View {
             let fade = min(overlap / bar, 1)
             ZStack(alignment: .topLeading) {
                 Capsule()
-                    .fill(LinearGradient(stops: [.init(color: .iconPurple, location: 0),
-                                                 .init(color: .iconPurple, location: 1 - fade),
-                                                 .init(color: .iconPurple.opacity(0.12), location: 1)],
+                    .fill(LinearGradient(stops: [.init(color: .paper, location: 0),
+                                                 .init(color: .paper, location: 1 - fade),
+                                                 .init(color: .paper.opacity(0.1), location: 1)],
                                          startPoint: .leading, endPoint: .trailing))
-                    .frame(width: bar, height: 14)
+                    .frame(width: bar, height: 12)
                 Capsule()
-                    .fill(LinearGradient(stops: [.init(color: .iconPink.opacity(0.12), location: 0),
-                                                 .init(color: .iconPink, location: fade),
-                                                 .init(color: .iconPink, location: 1)],
+                    .fill(LinearGradient(stops: [.init(color: .pulse.opacity(0.1), location: 0),
+                                                 .init(color: .pulse, location: fade),
+                                                 .init(color: .pulse, location: 1)],
                                          startPoint: .leading, endPoint: .trailing))
-                    .frame(width: bar, height: 14)
+                    .frame(width: bar, height: 12)
                     .offset(x: bar - overlap + gap, y: 20)
             }
         }
-        .frame(height: 34)
+        .frame(height: 32)
         .accessibilityHidden(true)
     }
 }
 
 // MARK: - Player color
 
-/// Two mini players side by side: pick the look by tapping it.
+/// Two little players side by side: pick the look by tapping it.
 private struct PlayerLookPicker: View {
     @Binding var coverColor: Bool
     let sample: Color
@@ -359,15 +375,15 @@ private struct PlayerLookPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                IconTile(systemImage: "paintpalette.fill", colors: [.purple, .indigo])
+                IconTile(systemImage: "paintpalette.fill")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Player Color")
-                    Text("The full player's background").font(.footnote).foregroundStyle(.secondary)
+                    Text("Player Color").font(.system(size: 16, weight: .medium))
+                    Text("The glow behind the full player").font(.footnote).foregroundStyle(.white.opacity(0.45))
                 }
             }
             HStack(spacing: 12) {
                 option("From Cover", color: sample, selected: coverColor) { coverColor = true }
-                option("Plain", color: Color(white: 0.32), selected: !coverColor) { coverColor = false }
+                option("Plain", color: Color(white: 0.3), selected: !coverColor) { coverColor = false }
             }
         }
         .padding(.vertical, 14)
@@ -377,15 +393,19 @@ private struct PlayerLookPicker: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 PlayerPreview(color: color)
-                    .frame(height: 104)
+                    .frame(height: 110)
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color.pulse, lineWidth: selected ? 3 : 0)
+                            .strokeBorder(selected ? Color.pulse : Color.white.opacity(0.08), lineWidth: selected ? 2.5 : 1)
                     }
                 HStack(spacing: 6) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? Color.pulse : Color.secondary)
-                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
+                        .foregroundStyle(selected ? Color.pulse : Color.white.opacity(0.4))
+                    Text(title)
+                        .font(.mono(11, .bold))
+                        .tracking(1)
+                        .textCase(.uppercase)
+                        .foregroundStyle(Color.paper)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -398,24 +418,46 @@ private struct PlayerLookPicker: View {
     }
 }
 
-/// A tiny drawing of the full player: cover, title, artist and progress bar on the background color.
+/// A tiny drawing of the full player: the glow, the sleeve with its record, the waveform and the play button.
 private struct PlayerPreview: View {
     let color: Color
+    private static let bars: [CGFloat] = [6, 10, 7, 13, 9, 15, 11, 8, 12, 6, 10, 7, 5, 4]
 
     var body: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(LinearGradient(colors: [color, color.mix(with: .black, by: 0.45)], startPoint: .top, endPoint: .bottom))
+            .fill(Color.ink)
             .overlay {
-                VStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(LinearGradient(colors: [.iconPink, .iconPurple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 38, height: 38)
-                        .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
-                    Capsule().fill(.white.opacity(0.85)).frame(width: 44, height: 4).padding(.top, 3)
-                    Capsule().fill(.white.opacity(0.45)).frame(width: 30, height: 3)
-                    Capsule().fill(.white.opacity(0.3)).frame(width: 60, height: 2).padding(.top, 3)
+                Rectangle()
+                    .fill(RadialGradient(colors: [color, color.opacity(0)], center: UnitPoint(x: 0.3, y: 0.15),
+                                         startRadius: 2, endRadius: 120))
+            }
+            .overlay {
+                VStack(spacing: 8) {
+                    ZStack(alignment: .leading) {
+                        Circle()
+                            .fill(Color(white: 0.06))
+                            .overlay { Circle().strokeBorder(Color.pulse, lineWidth: 1.5).frame(width: 12, height: 12) }
+                            .frame(width: 34, height: 34)
+                            .offset(x: 16)
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.5)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 36, height: 36)
+                            .shadow(color: .black.opacity(0.4), radius: 3, x: 2, y: 2)
+                    }
+                    .frame(width: 52, alignment: .leading)
+                    HStack(spacing: 2) {
+                        ForEach(Self.bars.indices, id: \.self) { i in
+                            Capsule()
+                                .fill(i < 6 ? Color.pulse : Color.white.opacity(0.3))
+                                .frame(width: 2, height: Self.bars[i])
+                        }
+                    }
+                    .frame(height: 15)
+                    Circle().fill(Color.pulse).frame(width: 13, height: 13)
                 }
             }
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
             .animation(.easeInOut(duration: 0.4), value: color)
     }
 }
@@ -430,41 +472,49 @@ private struct ActionTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Color.pulse)
                 .frame(width: 40, height: 40)
-                .background(Color.pulse.opacity(0.15), in: .circle)
+                .background(Color.pulse.opacity(0.14), in: .circle)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.paper)
+                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.45))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
-        .contentShape(.rect(cornerRadius: 20))
+        .card()
+        .contentShape(.rect(cornerRadius: 18))
     }
 }
 
+/// A big number with a tiny label: song counts, storage, plays.
 struct LibraryStat: View {
     let icon: String
     let value: String
     let label: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Color.pulse)
             Text(value)
-                .font(.title3.bold().monospacedDigit())
+                .font(.display(30))
+                .foregroundStyle(Color.paper)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+                .minimumScaleFactor(0.5)
+            Text(label)
+                .font(.mono(10, .bold))
+                .tracking(1.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
+        .card()
         .accessibilityElement(children: .combine)
     }
 }
@@ -479,8 +529,11 @@ private struct AboutFooter: View {
                 .frame(width: 56, height: 56)
                 .clipShape(.rect(cornerRadius: 13, style: .continuous))
                 .accessibilityHidden(true)
-            Text("Pulse").font(.headline)
-            Text("Version \(version)").font(.footnote).foregroundStyle(.secondary)
+            Text("PULSE").font(.display(26)).tracking(1.5)
+            Text("Version \(version)")
+                .font(.mono(11, .medium))
+                .textCase(.uppercase)
+                .foregroundStyle(.white.opacity(0.45))
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)

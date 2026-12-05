@@ -4,7 +4,7 @@ import SwiftUI
 
 private struct TopSong { let track: Track; let seconds: Double; let plays: Int }
 
-/// Settings → Your Listening. Same look as Settings: a big gradient card on top, then tiles and rounded cards.
+/// Settings → Your Listening. A big orange block on top, then tiles and dark cards, like Settings.
 struct StatsView: View {
     @Environment(Player.self) private var player
     @State private var confirmReset = false
@@ -20,8 +20,10 @@ struct StatsView: View {
                 ScrollView { content(s) }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.ink)
         .navigationTitle("Listening Stats")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .principal) { NavCaption("Listening") } }
         .sheet(item: $songInfo) { SongStatsView(track: $0) }
         // Count the song that's playing right now too.
         .onAppear { player.logListening() }
@@ -35,7 +37,7 @@ struct StatsView: View {
         for (k, v) in s.songs {
             if let t = byName[k] { all.append(TopSong(track: t, seconds: v, plays: s.songPlays[k] ?? 0)) }
         }
-        // Rank by plays like Apple Music Replay, so a short song played a lot isn't beaten by one long song.
+        // Rank by plays, so a short song played a lot isn't beaten by one long song.
         all.sort { (a: TopSong, b: TopSong) -> Bool in a.plays != b.plays ? a.plays > b.plays : a.seconds > b.seconds }
         let songs: [TopSong] = Array(all.prefix(5))
 
@@ -65,7 +67,7 @@ struct StatsView: View {
             StatsHero(seconds: s.seconds, since: s.since, week: week, average: weekTotal / avgDays,
                       change: lastWeek >= 60 ? (weekTotal - lastWeek) / lastWeek : nil)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 LibraryStat(icon: "play.fill", value: "\(s.plays)", label: s.plays == 1 ? "Play" : "Plays")
                 LibraryStat(icon: "music.note", value: "\(s.songs.count)", label: s.songs.count == 1 ? "Song" : "Songs")
                 LibraryStat(icon: "music.mic", value: "\(s.artists.count)", label: s.artists.count == 1 ? "Artist" : "Artists")
@@ -73,29 +75,29 @@ struct StatsView: View {
 
             SettingsGroup("Highlights") {
                 SettingsCard {
-                    StatRow(icon: "flame.fill", colors: [.orange, .red], title: "Day Streak",
+                    StatRow(icon: "flame.fill", title: "Day Streak",
                             subtitle: "Best: \(Self.days(longest))", value: Self.days(streak))
                     if let best {
                         CardDivider()
-                        StatRow(icon: "trophy.fill", colors: [.yellow, .orange], title: "Best Day",
+                        StatRow(icon: "trophy.fill", title: "Best Day",
                                 subtitle: Self.date(fromKey: best.key)?.formatted(date: .abbreviated, time: .omitted) ?? "",
                                 value: Self.time(best.value))
                     }
                     CardDivider()
-                    StatRow(icon: "calendar", colors: [.teal, .blue], title: "Days With Music",
+                    StatRow(icon: "calendar", title: "Days With Music",
                             subtitle: "Since \(s.since.formatted(date: .abbreviated, time: .omitted))", value: "\(s.days.count)")
                     CardDivider()
-                    StatRow(icon: "star.fill", colors: [.pink, .purple], title: "Favorites",
+                    StatRow(icon: "star.fill", title: "Favorites",
                             subtitle: "Songs you starred", value: "\(player.favorites.count)")
                 }
             }
 
             SettingsGroup("Rediscover", footer: "▶ shuffles them. Good for songs you forgot you added.") {
                 SettingsCard {
-                    RediscoverRow(icon: "sparkles", colors: [.teal, .blue], title: "Never Played",
+                    RediscoverRow(icon: "sparkles", title: "Never Played",
                                   empty: "You've played every song", songs: never)
                     CardDivider()
-                    RediscoverRow(icon: "clock.arrow.circlepath", colors: [.orange, .pink], title: "Not Heard in 2 Weeks",
+                    RediscoverRow(icon: "clock.arrow.circlepath", title: "Not Heard in 2 Weeks",
                                   empty: "Nothing waiting", songs: forgotten)
                 }
             }
@@ -106,10 +108,15 @@ struct StatsView: View {
                         // #1 gets the big spot.
                         HStack(spacing: 14) {
                             ArtworkView(url: cover(top.key), size: 64, radius: 32)
+                                .overlay { Circle().strokeBorder(Color.pulse, lineWidth: 2) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Most Listened").font(.caption.weight(.semibold)).foregroundStyle(Color.pulse)
-                                Text(top.key).font(.title3.bold()).lineLimit(1)
-                                Text(Self.time(top.value)).font(.subheadline).foregroundStyle(.secondary)
+                                Text("Most Listened")
+                                    .font(.mono(10, .bold))
+                                    .tracking(1.5)
+                                    .textCase(.uppercase)
+                                    .foregroundStyle(Color.pulse)
+                                Text(top.key).font(.condensed(24)).lineLimit(1)
+                                Text(Self.time(top.value)).font(.mono(12)).foregroundStyle(.white.opacity(0.5))
                             }
                             Spacer(minLength: 0)
                         }
@@ -117,13 +124,13 @@ struct StatsView: View {
                         .accessibilityElement(children: .combine)
                         ForEach(1..<artists.count, id: \.self) { i in
                             let a = artists[i]
-                            Divider().padding(.leading, 82)
+                            CardDivider(inset: 0)
                             HStack(spacing: 12) {
                                 RankNumber(i + 1)
                                 ArtworkView(url: cover(a.key), size: 40, radius: 20)
-                                Text(a.key).lineLimit(1)
+                                Text(a.key).font(.system(size: 16, weight: .medium)).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text(Self.time(a.value)).font(.subheadline).foregroundStyle(.secondary)
+                                Text(Self.time(a.value)).font(.mono(12)).foregroundStyle(.white.opacity(0.5))
                             }
                             .padding(.vertical, 10)
                             .accessibilityElement(children: .combine)
@@ -137,23 +144,28 @@ struct StatsView: View {
                     SettingsCard {
                         ForEach(songs.indices, id: \.self) { i in
                             let e = songs[i]
-                            if i > 0 { Divider().padding(.leading, 86) }
+                            if i > 0 { CardDivider(inset: 0) }
                             Button { songInfo = e.track } label: {
                                 HStack(spacing: 12) {
                                     RankNumber(i + 1)
-                                    ArtworkView(url: e.track.url, size: 44, radius: 8)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(e.track.title).foregroundStyle(Color.primary)
+                                    ArtworkView(url: e.track.url, size: 44, radius: 6)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(e.track.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(Color.paper)
                                         if !e.track.artist.isEmpty {
-                                            Text(e.track.artist).font(.subheadline).foregroundStyle(.secondary)
+                                            Text(e.track.artist)
+                                                .font(.mono(10.5))
+                                                .textCase(.uppercase)
+                                                .foregroundStyle(.white.opacity(0.45))
                                         }
                                     }
                                     .lineLimit(1)
                                     Spacer(minLength: 8)
-                                    VStack(alignment: .trailing, spacing: 1) {
+                                    VStack(alignment: .trailing, spacing: 2) {
                                         Text(e.plays == 1 ? "1 play" : "\(e.plays) plays")
-                                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
-                                        Text(Self.time(e.seconds)).font(.caption).foregroundStyle(.secondary)
+                                            .font(.mono(13, .bold)).foregroundStyle(Color.pulse)
+                                        Text(Self.time(e.seconds)).font(.mono(10.5)).foregroundStyle(.white.opacity(0.45))
                                     }
                                 }
                                 .padding(.vertical, 10)
@@ -168,12 +180,14 @@ struct StatsView: View {
 
             Button { confirmReset = true } label: {
                 Text("Reset Listening Stats")
-                    .font(.body.weight(.medium))
+                    .font(.mono(13, .bold))
+                    .tracking(1)
+                    .textCase(.uppercase)
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
-                    .contentShape(.rect(cornerRadius: 22))
+                    .padding(.vertical, 16)
+                    .card()
+                    .contentShape(.rect(cornerRadius: 18))
             }
             .buttonStyle(CardPressStyle())
             // Pops up from the button itself, not the middle of the screen.
@@ -245,7 +259,7 @@ struct StatsView: View {
 
 // MARK: - Pieces
 
-/// Lifetime total and this week's bars on the same pink-to-purple card as Settings' Your Listening.
+/// Lifetime total and this week's bars, black on orange.
 private struct StatsHero: View {
     let seconds: Double
     let since: Date
@@ -258,30 +272,33 @@ private struct StatsHero: View {
         let cal = Calendar.current
         // Never below 10 min, so a few minutes don't look like a full bar.
         let top = max(week.max() ?? 0, 600)
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Lifetime Listening", systemImage: "waveform")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.85))
-            Text(StatsView.big(seconds))
-                .font(.system(size: 44, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Lifetime Listening")
+                .font(.mono(11, .bold))
+                .tracking(2)
+                .textCase(.uppercase)
+                .foregroundStyle(Color.ink.opacity(0.7))
+            Text(StatsView.big(seconds).uppercased())
+                .font(.display(66))
+                .foregroundStyle(Color.ink)
                 .contentTransition(.numericText())
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.5)
             Text("Since \(since.formatted(date: .abbreviated, time: .omitted))")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.white.opacity(0.75))
+                .font(.mono(11, .semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(Color.ink.opacity(0.65))
 
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     let d = cal.date(byAdding: .day, value: i - 6, to: .now) ?? .now
                     VStack(spacing: 6) {
-                        Capsule()
-                            .fill(.white.opacity(i == 6 ? 1 : 0.45))
-                            .frame(width: 16, height: CGFloat(max(6, 90 * week[i] / top)))
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color.ink.opacity(i == 6 ? 1 : 0.3))
+                            .frame(width: 18, height: CGFloat(max(6, 90 * week[i] / top)))
                         Text(d.formatted(.dateTime.weekday(.narrow)))
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white.opacity(i == 6 ? 1 : 0.7))
+                            .font(.mono(11, .bold))
+                            .foregroundStyle(Color.ink.opacity(i == 6 ? 1 : 0.6))
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -292,18 +309,23 @@ private struct StatsHero: View {
 
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Daily Average").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
-                    Text(StatsView.time(average)).font(.headline).foregroundStyle(.white)
+                    Text("Daily Average")
+                        .font(.mono(10, .bold))
+                        .tracking(1.2)
+                        .textCase(.uppercase)
+                        .foregroundStyle(Color.ink.opacity(0.65))
+                    Text(StatsView.time(average)).font(.condensed(22)).foregroundStyle(Color.ink)
                 }
                 Spacer(minLength: 8)
                 if let change {
                     Label("\(abs(change).formatted(.percent.precision(.fractionLength(0)))) vs last week",
                           systemImage: change >= 0 ? "arrow.up.right" : "arrow.down.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(.mono(11, .bold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(Color.pulse)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(.white.opacity(0.2), in: .capsule)
+                        .background(Color.ink, in: .capsule)
                 }
             }
             .padding(.top, 12)
@@ -311,12 +333,12 @@ private struct StatsHero: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(LinearGradient(colors: [.iconPink, .iconPurple], startPoint: .topLeading, endPoint: .bottomTrailing))
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.pulse)
                 .overlay(alignment: .topTrailing) {
-                    Circle().fill(.white.opacity(0.12)).frame(width: 180, height: 180).offset(x: 60, y: -80)
+                    Circle().stroke(Color.ink.opacity(0.08), lineWidth: 22).frame(width: 200, height: 200).offset(x: 70, y: -90)
                 }
-                .clipShape(.rect(cornerRadius: 26, style: .continuous))
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
         }
         .accessibilityElement(children: .combine)
     }
@@ -325,35 +347,35 @@ private struct StatsHero: View {
 /// Icon, title and small print on the left, the number on the right.
 private struct StatRow: View {
     let icon: String
-    let colors: [Color]
     let title: String
     let subtitle: String
     let value: String
 
     var body: some View {
         HStack(spacing: 14) {
-            IconTile(systemImage: icon, colors: colors)
+            IconTile(systemImage: icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
+                Text(title).font(.system(size: 16, weight: .medium))
+                if !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.45)) }
             }
             Spacer(minLength: 8)
-            Text(value).font(.body.weight(.semibold).monospacedDigit())
+            Text(value).font(.mono(14, .bold))
         }
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 }
 
+/// "01", "02"… in mono.
 private struct RankNumber: View {
     let n: Int
     init(_ n: Int) { self.n = n }
 
     var body: some View {
-        Text("\(n)")
-            .font(.subheadline.weight(.semibold).monospacedDigit())
-            .foregroundStyle(.secondary)
-            .frame(width: 18)
+        Text(String(format: "%02d", n))
+            .font(.mono(12, .bold))
+            .foregroundStyle(n == 1 ? Color.pulse : Color.white.opacity(0.4))
+            .frame(width: 22, alignment: .leading)
     }
 }
 
@@ -361,18 +383,17 @@ private struct RankNumber: View {
 private struct RediscoverRow: View {
     @Environment(Player.self) private var player
     let icon: String
-    let colors: [Color]
     let title: String
     let empty: String
     let songs: [Track]
 
     var body: some View {
         HStack(spacing: 14) {
-            IconTile(systemImage: icon, colors: colors)
+            IconTile(systemImage: icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(title).font(.system(size: 16, weight: .medium))
                 Text(songs.isEmpty ? empty : songs.count == 1 ? "1 song" : "\(songs.count) songs")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.white.opacity(0.45))
             }
             Spacer(minLength: 8)
             Button("Shuffle \(title)", systemImage: "play.fill") {
@@ -380,13 +401,13 @@ private struct RediscoverRow: View {
                 player.playAll(songs, shuffled: true)
             }
             .labelStyle(.iconOnly)
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(.white)
-            .frame(width: 36, height: 36)
+            .font(.system(size: 14, weight: .black))
+            .foregroundStyle(Color.ink)
+            .frame(width: 38, height: 38)
             .background(Color.pulse, in: .circle)
             .buttonStyle(CardPressStyle())
             .disabled(songs.isEmpty)
-            .opacity(songs.isEmpty ? 0.35 : 1)
+            .opacity(songs.isEmpty ? 0.3 : 1)
         }
         .padding(.vertical, 12)
     }

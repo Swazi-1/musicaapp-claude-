@@ -193,7 +193,7 @@ struct LyricsView: View {
     @State private var held = -1
     @State private var following = true
     @State private var resume: Task<Void, Never>?
-    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 30
+    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 32
 
     /// The sung line sits a little below the top, with the line before it still in view. x must stay 0.5 (centered):
     /// a leading anchor made the list scroll sideways by its side padding (text stuck to the left edge, then no follow).
@@ -212,8 +212,8 @@ struct LyricsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(text)
-                            .font(.system(size: size * 0.8, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .font(.system(size: size * 0.8, weight: .heavy).width(.condensed))
+                            .foregroundStyle(Color.paper.opacity(0.92))
                             .lineSpacing(6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -227,7 +227,7 @@ struct LyricsView: View {
             } else if let lyrics {
                 synced(lyrics)
             } else if loading {
-                ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView().tint(.pulse).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView("No Lyrics", systemImage: "quote.bubble",
                                        description: Text("No lyrics found for this song."))
@@ -278,10 +278,10 @@ struct LyricsView: View {
                 PauseDots(start: line.time, end: end, size: size, on: on)
                     .accessibilityHidden(true)
             } else {
-                Text(line.text).font(.system(size: size, weight: .bold))
+                Text(line.text).font(.system(size: size, weight: .heavy).width(.condensed))
             }
         }
-        .foregroundStyle(.white.opacity(on ? 1 : 0.32))
+        .foregroundStyle(on ? Color.paper : Color.white.opacity(0.26))
         .blur(radius: following && !on ? away * 0.8 : 0)
         .scaleEffect(on ? 1 : 0.97, anchor: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -301,8 +301,10 @@ struct LyricsView: View {
 
     @ViewBuilder private func credit(_ l: Lyrics) -> some View {
         if l.online {
-            Text("Lyrics from LRCLIB")
-                .font(.footnote)
+            Text("Lyrics · LRCLIB")
+                .font(.mono(11, .bold))
+                .tracking(1.5)
+                .textCase(.uppercase)
                 .foregroundStyle(.white.opacity(0.4))
                 .padding(.top, 28)
         }
@@ -374,7 +376,7 @@ private struct PauseDots: View {
                 ForEach(0..<3, id: \.self) { k in
                     let f = min(max(fill * 3 - Double(k), 0), 1)
                     Circle()
-                        .fill(.white.opacity(on ? 0.3 + 0.7 * f : 0.3))
+                        .fill(on && f > 0 ? Color.pulse.opacity(0.35 + 0.65 * f) : Color.white.opacity(0.3))
                         .frame(width: size * 0.42, height: size * 0.42)
                 }
             }
