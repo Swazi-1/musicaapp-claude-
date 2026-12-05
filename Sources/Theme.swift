@@ -6,8 +6,8 @@ import SwiftUI
 // Tall compressed type for headings, monospaced labels, square-ish covers, and a vinyl record in the player.
 
 extension Color {
-    /// The one accent: signal orange.
-    static let pulse = Color(red: 1, green: 0.36, blue: 0.12)
+    /// The one accent, picked in You → Accent (signal orange unless changed).
+    static var pulse: Color { Accent.current.color }
     /// The app's background.
     static let ink = Color(red: 0.047, green: 0.047, blue: 0.055)
     /// Cards and panels on the ink.
@@ -41,6 +41,88 @@ struct MusicPlayerApp: App {
                 // Pulse is always dark: it's made for listening, often at night.
                 .preferredColorScheme(.dark)
         }
+    }
+}
+
+/// The accent colors you can pick. Saved under "accent".
+enum Accent: String, CaseIterable, Identifiable {
+    case signal, lime, ice, rose, violet
+    var id: Self { self }
+    var name: String {
+        switch self {
+        case .signal: "Signal"
+        case .lime: "Lime"
+        case .ice: "Ice"
+        case .rose: "Rose"
+        case .violet: "Violet"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .signal: Color(red: 1, green: 0.36, blue: 0.12)
+        case .lime: Color(red: 0.74, green: 1, blue: 0.22)
+        case .ice: Color(red: 0.36, green: 0.78, blue: 1)
+        case .rose: Color(red: 1, green: 0.38, blue: 0.56)
+        case .violet: Color(red: 0.68, green: 0.5, blue: 1)
+        }
+    }
+    static var current: Accent { Accent(rawValue: UserDefaults.standard.string(forKey: "accent") ?? "") ?? .signal }
+}
+
+enum RootTab: String, CaseIterable {
+    case listen, discover, you
+    var title: String {
+        switch self {
+        case .listen: "Listen"
+        case .discover: "Discover"
+        case .you: "You"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .listen: "music.note.list"
+        case .discover: "sparkles"
+        case .you: "person.crop.circle.fill"
+        }
+    }
+}
+
+/// The floating tab bar: the open tab is an accent pill with its name, the others just icons.
+struct TabBar: View {
+    @Binding var tab: RootTab
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(RootTab.allCases, id: \.self) { t in
+                let on = tab == t
+                Button {
+                    guard !on else { return }
+                    Haptic.select()
+                    withAnimation(.snappy(duration: 0.3)) { tab = t }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: t.icon).font(.system(size: 15, weight: .bold))
+                        if on {
+                            Text(t.title).font(.mono(12, .bold)).textCase(.uppercase).fixedSize()
+                        }
+                    }
+                    .foregroundStyle(on ? Color.ink : Color.paper.opacity(0.7))
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background {
+                        if on { Capsule().fill(Color.pulse).matchedGeometryEffect(id: "pill", in: ns) }
+                    }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(ScaleStyle())
+                .accessibilityLabel(t.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .background(Color.raised, in: .capsule)
+        .overlay { Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
     }
 }
 

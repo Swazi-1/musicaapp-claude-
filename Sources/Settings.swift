@@ -3,15 +3,15 @@ import UniformTypeIdentifiers
 
 // MARK: - Settings
 
-/// The gear button. Your listening as a big orange block on top, then each group of options as a dark card,
+/// The You tab. Your listening as a big orange block on top, then each group of options as a dark card,
 /// with small live previews (crossfade, player color) so every setting shows what it does.
 struct SettingsView: View {
     @Environment(Player.self) private var player
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("alwaysShuffle") private var alwaysShuffle = false
     @AppStorage("crossfade") private var crossfade = 0.0
     @AppStorage("haptics") private var haptics = true
     @AppStorage("coverColor") private var coverColor = true
+    @AppStorage("accent") private var accent = Accent.signal.rawValue
     @State private var exporting = false
     @State private var exportDoc: StatsDocument?
     @State private var importing = false
@@ -26,6 +26,17 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Your music, your way")
+                            .font(.mono(11, .bold))
+                            .tracking(1.6)
+                            .textCase(.uppercase)
+                            .foregroundStyle(.white.opacity(0.6))
+                        Text("YOU").font(.display(56)).foregroundStyle(Color.paper)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+
                     NavigationLink { StatsView() } label: { ListeningCard(stats: player.stats) }
                         .buttonStyle(CardPressStyle())
                         .accessibilityHint("Opens Listening Stats")
@@ -46,6 +57,36 @@ struct SettingsView: View {
                             CardDivider()
                             SettingsToggle(icon: "hand.tap.fill", title: "Haptics",
                                            subtitle: "Little taps on buttons and swipes", isOn: $haptics)
+                        }
+                    }
+
+                    SettingsGroup("Accent", footer: "Recolors buttons, the waveform, the record's ring and every highlight.") {
+                        SettingsCard {
+                            HStack(spacing: 0) {
+                                ForEach(Accent.allCases) { a in
+                                    let on = accent == a.rawValue
+                                    Button { accent = a.rawValue } label: {
+                                        VStack(spacing: 8) {
+                                            Circle()
+                                                .fill(a.color)
+                                                .frame(width: 34, height: 34)
+                                                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 13, weight: .black)).foregroundStyle(Color.ink) } }
+                                                .padding(4)
+                                                .overlay { Circle().strokeBorder(on ? a.color : .clear, lineWidth: 2) }
+                                            Text(a.name)
+                                                .font(.mono(10.5, .bold))
+                                                .textCase(.uppercase)
+                                                .foregroundStyle(on ? Color.paper : Color.white.opacity(0.6))
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .contentShape(.rect)
+                                    }
+                                    .buttonStyle(ScaleStyle())
+                                    .accessibilityLabel(a.name)
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
+                            }
+                            .padding(.vertical, 16)
                         }
                     }
 
@@ -100,14 +141,8 @@ struct SettingsView: View {
                 .padding(.bottom, 30)
             }
             .background(Color.ink)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) { NavCaption("Settings") }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
-                }
-            }
+            .navigationTitle("You")
+            .toolbar(.hidden, for: .navigationBar)
             .confirmationDialog("Import Listening Stats?",
                                 isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
                                 titleVisibility: .visible, presenting: pendingImport) { s in
@@ -123,7 +158,6 @@ struct SettingsView: View {
             }
         }
         .tint(.pulse)
-        .presentationBackground(Color.ink)
         .onAppear { player.logListening() }
         .task(id: player.tracks.count) { storage = await player.storageUsed() }
         .onChange(of: alwaysShuffle) { _, on in
@@ -134,6 +168,7 @@ struct SettingsView: View {
         // A new crossfade length counts for the song that's playing too, not only from the next one.
         .onChange(of: crossfade) { Haptic.select(); player.refreshPlan() }
         .onChange(of: coverColor) { Haptic.select() }
+        .onChange(of: accent) { Haptic.success() }
     }
 }
 

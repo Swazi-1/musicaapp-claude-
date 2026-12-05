@@ -7,14 +7,30 @@ import UniformTypeIdentifiers
 struct RootView: View {
     @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var phase
+    @AppStorage("tab") private var tab = RootTab.listen
+    @AppStorage("accent") private var accent = Accent.signal.rawValue
     @State private var showNow = false
 
     var body: some View {
         let playing = player.current != nil
-        LibraryView()
-            .environment(\.fullPlayerOpen, showNow)
-            // A real bar (not an overlay): songs fade out behind it.
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+        TabView(selection: $tab) {
+            Tab(RootTab.listen.title, systemImage: RootTab.listen.icon, value: RootTab.listen) {
+                LibraryView().toolbar(.hidden, for: .tabBar)
+            }
+            Tab(RootTab.discover.title, systemImage: RootTab.discover.icon, value: RootTab.discover) {
+                DiscoverView().toolbar(.hidden, for: .tabBar)
+            }
+            Tab(RootTab.you.title, systemImage: RootTab.you.icon, value: RootTab.you) {
+                SettingsView().toolbar(.hidden, for: .tabBar)
+            }
+        }
+        // A new accent redraws everything in the new color (the open tab is remembered).
+        .id(accent)
+        .tint(Accent.current.color)
+        .environment(\.fullPlayerOpen, showNow)
+        // The deck sits on top of the floating tab bar; songs fade out behind both.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
                 if playing {
                     MiniPlayer()
                         .contentShape(.rect(cornerRadius: 20))
@@ -30,32 +46,36 @@ struct RootView: View {
                                 if dx < 0 { player.next() } else { player.prev(restart: false) }
                             }
                         })
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                TabBar(tab: $tab).padding(.horizontal, 28)
             }
-            .scrollEdgeEffectStyle(playing ? .hard : .soft, for: .bottom)
-            .animation(.snappy, value: playing)
-            .background(MenuTouchWatcherInstaller())
-            // Full screen: the player's glow runs up under the notch.
-            .fullScreenCover(isPresented: $showNow) { NowPlayingView(isPresented: $showNow) }
-            .modifier(DeleteConfirm(active: !showNow))
-            // Files an import had to skip, so nothing disappears without a word.
-            .alert("Not Everything Was Added", isPresented: Binding(get: { player.importNotice != nil },
-                                                                   set: { if !$0 { player.importNotice = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(player.importNotice ?? "")
-            }
-            // "Open with" from Files, AirDrop or the share sheet.
-            .onOpenURL { url in Task { await player.importFiles([url]) } }
-            .onChange(of: phase) { _, p in
-                // Pick up songs that arrived while away (an "Open with" that was still copying).
-                if p == .active { Task { await player.reload() } }
-                if p == .background { player.saveState() }
-            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+        }
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
+        .animation(.snappy, value: playing)
+        .background(MenuTouchWatcherInstaller())
+        // Full screen: the player's glow runs up under the notch.
+        .fullScreenCover(isPresented: $showNow) { NowPlayingView(isPresented: $showNow) }
+        .modifier(DeleteConfirm(active: !showNow))
+        // Song Stats from any song's menu, on any tab.
+        .sheet(item: Binding(get: { player.infoTrack }, set: { player.infoTrack = $0 })) { SongStatsView(track: $0) }
+        // Files an import had to skip, so nothing disappears without a word.
+        .alert("Not Everything Was Added", isPresented: Binding(get: { player.importNotice != nil },
+                                                               set: { if !$0 { player.importNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(player.importNotice ?? "")
+        }
+        // "Open with" from Files, AirDrop or the share sheet.
+        .onOpenURL { url in Task { await player.importFiles([url]) } }
+        .onChange(of: phase) { _, p in
+            // Pick up songs that arrived while away (an "Open with" that was still copying).
+            if p == .active { Task { await player.reload() } }
+            if p == .background { player.saveState() }
+        }
     }
 }
 
@@ -68,7 +88,6 @@ struct LibraryView: View {
     @AppStorage("sort") private var sort = SortMode.title
     @AppStorage("favoritesOnly") private var favoritesOnly = false
     @State private var importing = false
-    @State private var showSettings = false
     @State private var query = ""
 
     @State private var sortCache = SortCache()
@@ -115,14 +134,6 @@ struct LibraryView: View {
                 .listRowBackground(Color.clear)
             }
 
-            // Mixes and Recently Played, only on the plain library view.
-            if query.isEmpty, !favoritesOnly, !player.tracks.isEmpty {
-                DiscoverShelf()
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 22, trailing: 0))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-            }
-
             ForEach(list) { t in
                 TrackRow(track: t, list: list)
                     .listRowInsets(EdgeInsets(top: 5, leading: 20, bottom: 5, trailing: 8))
@@ -165,22 +176,19 @@ struct LibraryView: View {
             try? await Task.sleep(until: start + .seconds(1), clock: .continuous)
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            LibraryTopBar(add: { importing = true }, settings: { showSettings = true })
+            LibraryTopBar(add: { importing = true })
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Player.exts.compactMap { UTType(filenameExtension: $0) }, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { Task { await player.importFiles(urls) } }
         }
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(item: Binding(get: { player.infoTrack }, set: { player.infoTrack = $0 })) { SongStatsView(track: $0) }
         .onChange(of: favoritesOnly) { Haptic.select() }
         .onChange(of: sort) { Haptic.select() }
     }
 }
 
-/// Pinned on top: the PULSE wordmark with its live dot, Settings and the orange +.
+/// Pinned on top: the PULSE wordmark with its live dot and the +.
 private struct LibraryTopBar: View {
     let add: () -> Void
-    let settings: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -195,15 +203,6 @@ private struct LibraryTopBar: View {
             .accessibilityLabel("Pulse")
             .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button(action: settings) {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.paper)
-                    .frame(width: 40, height: 40)
-                    .background(.white.opacity(0.09), in: .circle)
-                    .contentShape(.circle)
-            }
-            .accessibilityLabel("Settings")
             Button(action: add) {
                 Image(systemName: "plus")
                     .font(.system(size: 18, weight: .bold))
@@ -417,7 +416,7 @@ private struct EmptyState: View {
 
 /// One-tap mixes built from your own listening, then the songs you played last.
 /// Reads the stats itself, so only this row redraws when they change.
-private struct DiscoverShelf: View {
+struct DiscoverShelf: View {
     @Environment(Player.self) private var player
 
     private struct Mix: Identifiable {

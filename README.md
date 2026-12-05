@@ -5,6 +5,9 @@ It needs no Mac to build: GitHub Actions makes the app, and you sideload it with
 
 ## Features
 
+- **Three tabs** in a floating bar: **Listen** (your songs), **Discover** (a greeting with today's listening, Surprise Me, Shuffle All, Mixes for You, Recently Played and every artist with their own page) and **You** (listening stats and settings)
+- **Accent color:** Signal, Lime, Ice, Rose or Violet, in You → Accent
+
 - **Library:** one screen with the PULSE bar on top (its dot pulses while music plays), a big SONGS heading with the count, a search field, chips for Favorites and sort (A–Z, Artist, New) and Play / Shuffle buttons. Playback follows the list you're looking at
 - **Mixes for You:** one-tap shuffles built from your own listening: On Repeat (most played), Fresh Adds (last 30 days), Deep Cuts (played once or never) and Starred, plus a Recently Played shelf
 - **Scratch the record:** in the player, turn the spinning record with your finger to seek (clockwise forward, back the other way, 8 s per turn), with a time bubble and groove ticks
