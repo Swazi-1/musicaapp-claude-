@@ -156,13 +156,14 @@ struct NowPlayingView: View {
                     .font(.mono(11, .bold))
                     .tracking(2.5)
                     .textCase(.uppercase)
-                if let s = player.sleepStatus {
+                if let s = player.sleepStatus ?? nextUp.map({ "Next · \($0.title)" }) {
                     Text(s)
                         .font(.mono(10, .medium))
                         .tracking(0.8)
                         .textCase(.uppercase)
-                        .foregroundStyle(Color.pulse)
+                        .foregroundStyle(player.sleepActive ? Color.pulse : Color.white.opacity(0.5))
                         .lineLimit(1)
+                        .frame(maxWidth: 200)
                         .transition(.opacity)
                 }
             }
@@ -174,6 +175,12 @@ struct NowPlayingView: View {
                 Color.clear.frame(width: 40, height: 40)
             }
         }
+    }
+
+    /// What plays after this song, for the peek under NOW PLAYING.
+    private var nextUp: Track? {
+        if player.repeatMode == .one { return nil }
+        return player.upNext.first ?? player.upcoming.first
     }
 
     /// Only what makes sense for the song that's already playing.
@@ -375,24 +382,90 @@ struct NowPlayingView: View {
 /// The cover as a record sleeve with the record behind it. Playing: the record slides out to the right and spins.
 /// Paused: it slides back in. Tap the sleeve to play or pause.
 struct CoverDeck: View {
+    @Environment(Player.self) private var player
     let art: UIImage?
     let playing: Bool
     let tap: () -> Void
+    @State private var scratch: Scratch?
+    /// Goes false even when the drag is cancelled, which onEnded doesn't report.
+    @GestureState private var touching = false
+
+    /// A scratch in progress: the finger's last angle, how far the record has been turned, and where the song was.
+    private struct Scratch { var last: Double; var turned: Double; let from: TimeInterval }
+    /// One full turn of the record moves the song this many seconds.
+    private static let secondsPerTurn: Double = 8
 
     var body: some View {
         GeometryReader { g in
             let side = max(min(g.size.width / 1.3, g.size.height), 1)
             let d = side * 0.94
             ZStack(alignment: .leading) {
-                VinylRecord(art: art, spinning: playing, diameter: d)
+                VinylRecord(art: art, spinning: playing && scratch == nil, diameter: d,
+                            extra: (scratch?.turned ?? 0) * 180 / .pi)
+                    .contentShape(.circle)
+                    .gesture(scratchGesture(d))
                     .offset(x: (side - d) / 2 + side * (playing ? 0.32 : 0.05))
                     .accessibilityHidden(true)
                 sleeve(side)
             }
             .frame(width: side * 1.3, height: side, alignment: .leading)
+            .overlay(alignment: .top) {
+                if let s = scratch {
+                    Text(Self.fmt(target(s)))
+                        .font(.mono(13, .bold))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.pulse, in: .capsule)
+                        .offset(y: -14)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
             .position(x: g.size.width / 2, y: g.size.height / 2)
             .animation(.spring(response: 0.6, dampingFraction: 0.78), value: playing)
+            .animation(.snappy(duration: 0.2), value: scratch == nil)
         }
+        .onChange(of: touching) { _, now in if !now { endScratch() } }
+    }
+
+    /// Turn the record with your finger like a DJ: clockwise goes forward, counter-clockwise back.
+    private func scratchGesture(_ d: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .updating($touching) { _, s, _ in s = true }
+            .onChanged { v in
+                let a = atan2(Double(v.location.y - d / 2), Double(v.location.x - d / 2))
+                guard var s = scratch else {
+                    scratch = Scratch(last: a, turned: 0, from: player.time)
+                    Haptic.tap()
+                    return
+                }
+                var da = a - s.last
+                if da > .pi { da -= 2 * .pi } else if da < -.pi { da += 2 * .pi }
+                let step = Double.pi / 4
+                let before = (s.turned / step).rounded(.down)
+                s.turned += da
+                s.last = a
+                // A tick every eighth of a turn, like the grooves catching.
+                if (s.turned / step).rounded(.down) != before { Haptic.select() }
+                scratch = s
+            }
+            .onEnded { _ in endScratch() }
+    }
+
+    private func target(_ s: Scratch) -> TimeInterval {
+        min(max(s.from + s.turned / (2 * .pi) * Self.secondsPerTurn, 0), max(player.duration, 0))
+    }
+
+    /// Safe to run twice (onEnded and the cancel check).
+    private func endScratch() {
+        guard let s = scratch else { return }
+        scratch = nil
+        player.seek(target(s))
+    }
+
+    private static func fmt(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t.isFinite ? t : 0))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private func sleeve(_ side: CGFloat) -> some View {
@@ -423,6 +496,8 @@ struct VinylRecord: View {
     let art: UIImage?
     let spinning: Bool
     let diameter: CGFloat
+    /// Extra turn in degrees while you scratch it.
+    var extra: Double = 0
 
     var body: some View {
         let d = diameter
@@ -443,7 +518,7 @@ struct VinylRecord: View {
             TimelineView(.animation(paused: !spinning)) { ctx in
                 // One turn every 1.8 s.
                 let turn = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
-                label(d * 0.38).rotationEffect(.degrees(turn * 360))
+                label(d * 0.38).rotationEffect(.degrees(turn * 360 + extra))
             }
             Circle().fill(Color.ink).frame(width: d * 0.03, height: d * 0.03)
         }

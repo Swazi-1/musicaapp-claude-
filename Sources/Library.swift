@@ -115,6 +115,14 @@ struct LibraryView: View {
                 .listRowBackground(Color.clear)
             }
 
+            // Mixes and Recently Played, only on the plain library view.
+            if query.isEmpty, !favoritesOnly, !player.tracks.isEmpty {
+                DiscoverShelf()
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 22, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+
             ForEach(list) { t in
                 TrackRow(track: t, list: list)
                     .listRowInsets(EdgeInsets(top: 5, leading: 20, bottom: 5, trailing: 8))
@@ -402,6 +410,123 @@ private struct EmptyState: View {
         case .favorites: "Tap the star in the player, or a song's ⋯ menu, to add it here."
         case .search: "Nothing matches “\(query.trimmingCharacters(in: .whitespaces))”."
         }
+    }
+}
+
+// MARK: - Discover
+
+/// One-tap mixes built from your own listening, then the songs you played last.
+/// Reads the stats itself, so only this row redraws when they change.
+private struct DiscoverShelf: View {
+    @Environment(Player.self) private var player
+
+    private struct Mix: Identifiable {
+        let id: String
+        let title: String
+        let icon: String
+        let songs: [Track]
+    }
+
+    var body: some View {
+        let s = player.stats
+        let all = player.tracks
+        let key = { (t: Track) in t.url.lastPathComponent }
+        let onRepeat = all.filter { (s.songPlays[key($0)] ?? 0) > 0 }
+            .sorted { (s.songPlays[key($0)] ?? 0) > (s.songPlays[key($1)] ?? 0) }.prefix(25)
+        let monthAgo = Date.now.addingTimeInterval(-30 * 86400)
+        let fresh = all.filter { $0.added > monthAgo }.sorted { $0.added > $1.added }
+        let deep = all.filter { (s.songPlays[key($0)] ?? 0) <= 1 }
+        let favs = all.filter { player.isFavorite($0) }
+        let mixes = [Mix(id: "repeat", title: "On Repeat", icon: "flame.fill", songs: Array(onRepeat)),
+                     Mix(id: "fresh", title: "Fresh Adds", icon: "sparkles", songs: fresh),
+                     Mix(id: "deep", title: "Deep Cuts", icon: "binoculars.fill", songs: deep),
+                     Mix(id: "favs", title: "Starred", icon: "star.fill", songs: favs)]
+            .filter { $0.songs.count >= 2 }
+        let recent = all.filter { s.lastPlayed[key($0)] != nil }
+            .sorted { (s.lastPlayed[key($0)] ?? .distantPast) > (s.lastPlayed[key($1)] ?? .distantPast) }
+            .prefix(12)
+
+        VStack(alignment: .leading, spacing: 22) {
+            if !mixes.isEmpty {
+                shelf("Mixes for You") {
+                    ForEach(Array(mixes.enumerated()), id: \.element.id) { i, m in
+                        Button {
+                            if !MenuGuard.swallowTap() { Haptic.tap(.medium); player.playAll(m.songs, shuffled: true) }
+                        } label: { MixCard(title: m.title, icon: m.icon, songs: m.songs, hot: i == 0) }
+                        .buttonStyle(CardPressStyle())
+                        .accessibilityLabel("Shuffle \(m.title), \(m.songs.count) songs")
+                    }
+                }
+            }
+            if !recent.isEmpty {
+                let list = Array(recent)
+                shelf("Recently Played") {
+                    ForEach(list) { t in
+                        Button {
+                            if !MenuGuard.swallowTap() { player.play(t, in: list) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ArtworkView(url: t.url, size: 104, radius: 6).modifier(Hairline(radius: 6))
+                                Text(t.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color.paper)
+                                    .lineLimit(1)
+                                    .frame(width: 104, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(CardPressStyle())
+                        .contextMenu { TrackActions(track: t) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func shelf<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Rectangle().fill(Color.pulse).frame(width: 14, height: 2)
+                Text(title).font(.mono(12, .bold)).tracking(2.2).textCase(.uppercase)
+                    .foregroundStyle(Color.paper.opacity(0.85))
+            }
+            .padding(.horizontal, 22)
+            .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) { content() }
+                    .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
+/// A mix: up to four covers as a collage, the name in big letters, and how many songs.
+private struct MixCard: View {
+    let title: String
+    let icon: String
+    let songs: [Track]
+    /// The first card is solid orange.
+    let hot: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 3) {
+                ForEach(Array(songs.prefix(4).enumerated()), id: \.offset) { _, t in
+                    ArtworkView(url: t.url, size: 30, radius: 4)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: icon).font(.system(size: 14, weight: .bold))
+            Text(title.uppercased())
+                .font(.display(26))
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+            Text("\(songs.count) songs").font(.mono(10, .bold)).textCase(.uppercase).opacity(0.7)
+        }
+        .foregroundStyle(hot ? Color.ink : Color.paper)
+        .padding(12)
+        .frame(width: 150, height: 176, alignment: .leading)
+        .card(16, fill: hot ? .pulse : .panel)
     }
 }
 

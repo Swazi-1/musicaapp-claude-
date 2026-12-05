@@ -6,6 +6,9 @@ It needs no Mac to build: GitHub Actions makes the app, and you sideload it with
 ## Features
 
 - **Library:** one screen with the PULSE bar on top (its dot pulses while music plays), a big SONGS heading with the count, a search field, chips for Favorites and sort (A–Z, Artist, New) and Play / Shuffle buttons. Playback follows the list you're looking at
+- **Mixes for You:** one-tap shuffles built from your own listening: On Repeat (most played), Fresh Adds (last 30 days), Deep Cuts (played once or never) and Starred, plus a Recently Played shelf
+- **Scratch the record:** in the player, turn the spinning record with your finger to seek (clockwise forward, back the other way, 8 s per turn), with a time bubble and groove ticks
+- **Next up** shows under NOW PLAYING
 - **Adding music:** **+** opens Files, and "Open with Pulse" works from AirDrop or Files. Songs are copied in at their original quality, untouched
 - **Private storage:** songs live in a folder inside the app (Library/Application Support/Music) that the Files app doesn't show. Songs from older versions are moved there by themselves
 - **Deck (mini player):** docked at the bottom with an orange play button and a thin progress line. Swipe left/right to skip, up to open the player
