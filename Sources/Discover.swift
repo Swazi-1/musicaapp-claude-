@@ -95,10 +95,14 @@ private struct ArtistsGrid: View {
     private struct Artist { let name: String; let cover: URL?; let count: Int }
 
     var body: some View {
+        let artists = list()
+        content(artists)
+    }
+
+    private func list() -> [Artist] {
         let s = player.stats
-        var groups: [String: [Track]] = [:]
-        for t in player.tracks { groups[artistName(t), default: []].append(t) }
-        let artists = groups.map { name, songs in
+        let groups = Dictionary(grouping: player.tracks, by: artistName)
+        return groups.map { name, songs in
             Artist(name: name,
                    cover: songs.max { (s.songs[$0.url.lastPathComponent] ?? 0) < (s.songs[$1.url.lastPathComponent] ?? 0) }?.url,
                    count: songs.count)
@@ -107,7 +111,9 @@ private struct ArtistsGrid: View {
             let a = s.artists[$0.name] ?? 0, b = s.artists[$1.name] ?? 0
             return a != b ? a > b : $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+    }
 
+    private func content(_ artists: [Artist]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Rectangle().fill(Color.pulse).frame(width: 14, height: 2)
