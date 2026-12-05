@@ -157,7 +157,7 @@ struct SettingsGroup<Content: View>: View {
                 Rectangle().fill(Color.pulse).frame(width: 14, height: 2)
                 Text(title)
                     .font(.mono(12, .bold))
-                    .tracking(2.2)
+                    .tracking(1.5)
                     .textCase(.uppercase)
                     .foregroundStyle(Color.paper.opacity(0.85))
             }
@@ -168,7 +168,7 @@ struct SettingsGroup<Content: View>: View {
             if let footer {
                 Text(footer)
                     .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(.white.opacity(0.58))
                     .padding(.horizontal, 2)
             }
         }
@@ -222,7 +222,7 @@ private struct SettingsToggle: View {
                 IconTile(systemImage: icon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 16, weight: .medium))
-                    Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.6))
                 }
             }
         }
@@ -259,7 +259,7 @@ private struct ListeningCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Your Listening")
                     .font(.mono(11, .bold))
-                    .tracking(2)
+                    .tracking(1.4)
                     .textCase(.uppercase)
                     .foregroundStyle(Color.ink.opacity(0.7))
                 Text(stats.seconds < 1 ? "NOTHING YET" : StatsView.big(stats.seconds).uppercased())
@@ -313,7 +313,7 @@ private struct CrossfadeControl: View {
                     Text("Crossfade").font(.system(size: 16, weight: .medium))
                     Text(seconds < 1 ? "Off: songs play back to back, gapless" : "Each song blends into the next")
                         .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer(minLength: 8)
                 Text(seconds < 1 ? "GAPLESS" : "\(Int(seconds)) S")
@@ -378,7 +378,7 @@ private struct PlayerLookPicker: View {
                 IconTile(systemImage: "paintpalette.fill")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Player Color").font(.system(size: 16, weight: .medium))
-                    Text("The glow behind the full player").font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    Text("The glow behind the full player").font(.footnote).foregroundStyle(.white.opacity(0.6))
                 }
             }
             HStack(spacing: 12) {
@@ -400,7 +400,7 @@ private struct PlayerLookPicker: View {
                     }
                 HStack(spacing: 6) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? Color.pulse : Color.white.opacity(0.4))
+                        .foregroundStyle(selected ? Color.pulse : Color.white.opacity(0.68))
                     Text(title)
                         .font(.mono(11, .bold))
                         .tracking(1)
@@ -443,7 +443,7 @@ private struct PlayerPreview: View {
                             .fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.5)],
                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
                             .frame(width: 36, height: 36)
-                            .shadow(color: .black.opacity(0.4), radius: 3, x: 2, y: 2)
+                            .shadow(color: .black.opacity(0.55), radius: 3, x: 2, y: 2)
                     }
                     .frame(width: 52, alignment: .leading)
                     HStack(spacing: 2) {
@@ -478,7 +478,7 @@ private struct ActionTile: View {
                 .background(Color.pulse.opacity(0.14), in: .circle)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.paper)
-                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.45))
+                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -505,10 +505,10 @@ struct LibraryStat: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text(label)
-                .font(.mono(10, .bold))
+                .font(.mono(11, .bold))
                 .tracking(1.2)
                 .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -533,7 +533,7 @@ private struct AboutFooter: View {
             Text("Version \(version)")
                 .font(.mono(11, .medium))
                 .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.white.opacity(0.6))
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)

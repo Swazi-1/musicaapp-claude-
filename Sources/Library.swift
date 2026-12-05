@@ -234,12 +234,12 @@ private struct LibraryHeader: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Your Library")
                     .font(.mono(11, .bold))
-                    .tracking(2.5)
+                    .tracking(1.6)
                     .textCase(.uppercase)
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(0.6))
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(favoritesOnly ? "FAVORITES" : "SONGS")
-                        .font(.display(68))
+                        .font(.display(56))
                         .foregroundStyle(Color.paper)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -283,8 +283,8 @@ private struct LibraryHeader: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(searching ? Color.pulse : .white.opacity(0.45))
-            TextField("Search", text: $query, prompt: Text("Search songs, artists").foregroundStyle(.white.opacity(0.35)))
+                .foregroundStyle(searching ? Color.pulse : .white.opacity(0.6))
+            TextField("Search", text: $query, prompt: Text("Search songs, artists").foregroundStyle(.white.opacity(0.62)))
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.paper)
                 .focused($searching)
@@ -295,7 +295,7 @@ private struct LibraryHeader: View {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(.white.opacity(0.68))
                         .frame(width: 30, height: 30)
                         .contentShape(.rect)
                 }
@@ -377,7 +377,7 @@ private struct EmptyState: View {
                 .foregroundStyle(Color.paper)
             Text(message)
                 .font(.system(size: 15))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.white.opacity(0.62))
                 .fixedSize(horizontal: false, vertical: true)
             if kind == .library {
                 Button(action: add) { BigButton(title: "Add Songs", icon: "plus", filled: true) }
@@ -486,7 +486,7 @@ private struct DiscoverShelf: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Rectangle().fill(Color.pulse).frame(width: 14, height: 2)
-                Text(title).font(.mono(12, .bold)).tracking(2.2).textCase(.uppercase)
+                Text(title).font(.mono(12, .bold)).tracking(1.5).textCase(.uppercase)
                     .foregroundStyle(Color.paper.opacity(0.85))
             }
             .padding(.horizontal, 22)
@@ -521,7 +521,7 @@ private struct MixCard: View {
                 .font(.display(26))
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
-            Text("\(songs.count) songs").font(.mono(10, .bold)).textCase(.uppercase).opacity(0.7)
+            Text("\(songs.count) songs").font(.mono(11, .bold)).textCase(.uppercase).opacity(0.7)
         }
         .foregroundStyle(hot ? Color.ink : Color.paper)
         .padding(12)
@@ -562,10 +562,8 @@ struct TrackRow: View {
                         }
                         if !track.artist.isEmpty {
                             Text(track.artist)
-                                .font(.mono(11))
-                                .tracking(0.6)
-                                .textCase(.uppercase)
-                                .foregroundStyle(.white.opacity(0.45))
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(0.6))
                         }
                     }
                     .lineLimit(1)
@@ -580,7 +578,7 @@ struct TrackRow: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.68))
                     .frame(width: 40, height: 44)
                     .contentShape(.rect)
             }
@@ -640,10 +638,8 @@ struct MiniPlayer: View {
                     .foregroundStyle(Color.paper)
                 if let a = player.current?.artist, !a.isEmpty {
                     Text(a)
-                        .font(.mono(10.5))
-                        .tracking(0.6)
-                        .textCase(.uppercase)
-                        .foregroundStyle(.white.opacity(0.5))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.62))
                 }
             }
             .lineLimit(1)
@@ -674,7 +670,7 @@ struct MiniPlayer: View {
         .background(Color.raised, in: .rect(cornerRadius: 20, style: .continuous))
         .overlay(alignment: .bottom) { MiniProgress().padding(.horizontal, 20) }
         .modifier(Hairline(radius: 20))
-        .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+        .shadow(color: .black.opacity(0.6), radius: 16, y: 8)
     }
 }
 

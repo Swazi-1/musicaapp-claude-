@@ -281,7 +281,7 @@ struct LyricsView: View {
                 Text(line.text).font(.system(size: size, weight: .heavy).width(.condensed))
             }
         }
-        .foregroundStyle(on ? Color.paper : Color.white.opacity(0.26))
+        .foregroundStyle(on ? Color.paper : Color.white.opacity(0.32))
         .blur(radius: following && !on ? away * 0.8 : 0)
         .scaleEffect(on ? 1 : 0.97, anchor: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -305,7 +305,7 @@ struct LyricsView: View {
                 .font(.mono(11, .bold))
                 .tracking(1.5)
                 .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(.white.opacity(0.68))
                 .padding(.top, 28)
         }
     }

@@ -51,7 +51,7 @@ struct NavCaption: View {
     var body: some View {
         Text(text)
             .font(.mono(13, .bold))
-            .tracking(2.5)
+            .tracking(1.6)
             .textCase(.uppercase)
             .foregroundStyle(Color.paper)
             .accessibilityAddTraits(.isHeader)

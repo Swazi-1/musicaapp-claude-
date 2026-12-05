@@ -438,7 +438,7 @@ struct QueueList: View {
             }
             Image(systemName: "line.3.horizontal")
                 .font(.body)
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.white.opacity(0.6))
                 .frame(width: 44, height: Self.rowHeight)
                 .contentShape(.rect)
                 .gesture(handleDrag(part, i, count, t))
@@ -454,7 +454,7 @@ struct QueueList: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.raised)
                     .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.pulse.opacity(0.8), lineWidth: 1.5) }
-                    .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
+                    .shadow(color: .black.opacity(0.55), radius: 12, y: 5)
                     .padding(.horizontal, 10)
             }
         }
@@ -675,7 +675,7 @@ struct VolumeBar: View {
             Image(systemName: "speaker.wave.3.fill")
         }
         .font(.caption)
-        .foregroundStyle(.white.opacity(0.55))
+        .foregroundStyle(.white.opacity(0.68))
         .background {
             HiddenVolumeView(host: host)
                 .frame(width: 1, height: 1)

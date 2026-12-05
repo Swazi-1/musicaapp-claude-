@@ -111,12 +111,12 @@ struct StatsView: View {
                                 .overlay { Circle().strokeBorder(Color.pulse, lineWidth: 2) }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Most Listened")
-                                    .font(.mono(10, .bold))
+                                    .font(.mono(11, .bold))
                                     .tracking(1.5)
                                     .textCase(.uppercase)
                                     .foregroundStyle(Color.pulse)
                                 Text(top.key).font(.condensed(24)).lineLimit(1)
-                                Text(Self.time(top.value)).font(.mono(12)).foregroundStyle(.white.opacity(0.5))
+                                Text(Self.time(top.value)).font(.mono(12)).foregroundStyle(.white.opacity(0.62))
                             }
                             Spacer(minLength: 0)
                         }
@@ -130,7 +130,7 @@ struct StatsView: View {
                                 ArtworkView(url: cover(a.key), size: 40, radius: 20)
                                 Text(a.key).font(.system(size: 16, weight: .medium)).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text(Self.time(a.value)).font(.mono(12)).foregroundStyle(.white.opacity(0.5))
+                                Text(Self.time(a.value)).font(.mono(12)).foregroundStyle(.white.opacity(0.62))
                             }
                             .padding(.vertical, 10)
                             .accessibilityElement(children: .combine)
@@ -155,9 +155,8 @@ struct StatsView: View {
                                             .foregroundStyle(Color.paper)
                                         if !e.track.artist.isEmpty {
                                             Text(e.track.artist)
-                                                .font(.mono(10.5))
-                                                .textCase(.uppercase)
-                                                .foregroundStyle(.white.opacity(0.45))
+                                                .font(.system(size: 14))
+                                                .foregroundStyle(.white.opacity(0.6))
                                         }
                                     }
                                     .lineLimit(1)
@@ -165,7 +164,7 @@ struct StatsView: View {
                                     VStack(alignment: .trailing, spacing: 2) {
                                         Text(e.plays == 1 ? "1 play" : "\(e.plays) plays")
                                             .font(.mono(13, .bold)).foregroundStyle(Color.pulse)
-                                        Text(Self.time(e.seconds)).font(.mono(10.5)).foregroundStyle(.white.opacity(0.45))
+                                        Text(Self.time(e.seconds)).font(.mono(11.5)).foregroundStyle(.white.opacity(0.6))
                                     }
                                 }
                                 .padding(.vertical, 10)
@@ -275,7 +274,7 @@ private struct StatsHero: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Lifetime Listening")
                 .font(.mono(11, .bold))
-                .tracking(2)
+                .tracking(1.4)
                 .textCase(.uppercase)
                 .foregroundStyle(Color.ink.opacity(0.7))
             Text(StatsView.big(seconds).uppercased())
@@ -310,7 +309,7 @@ private struct StatsHero: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Daily Average")
-                        .font(.mono(10, .bold))
+                        .font(.mono(11, .bold))
                         .tracking(1.2)
                         .textCase(.uppercase)
                         .foregroundStyle(Color.ink.opacity(0.65))
@@ -356,7 +355,7 @@ private struct StatRow: View {
             IconTile(systemImage: icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .medium))
-                if !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.45)) }
+                if !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.6)) }
             }
             Spacer(minLength: 8)
             Text(value).font(.mono(14, .bold))
@@ -374,7 +373,7 @@ private struct RankNumber: View {
     var body: some View {
         Text(String(format: "%02d", n))
             .font(.mono(12, .bold))
-            .foregroundStyle(n == 1 ? Color.pulse : Color.white.opacity(0.4))
+            .foregroundStyle(n == 1 ? Color.pulse : Color.white.opacity(0.68))
             .frame(width: 22, alignment: .leading)
     }
 }
@@ -393,7 +392,7 @@ private struct RediscoverRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .medium))
                 Text(songs.isEmpty ? empty : songs.count == 1 ? "1 song" : "\(songs.count) songs")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.45))
+                    .font(.footnote).foregroundStyle(.white.opacity(0.6))
             }
             Spacer(minLength: 8)
             Button("Shuffle \(title)", systemImage: "play.fill") {

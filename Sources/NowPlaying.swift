@@ -154,14 +154,14 @@ struct NowPlayingView: View {
             VStack(spacing: 3) {
                 Text("Now Playing")
                     .font(.mono(11, .bold))
-                    .tracking(2.5)
+                    .tracking(1.6)
                     .textCase(.uppercase)
                 if let s = player.sleepStatus ?? nextUp.map({ "Next · \($0.title)" }) {
                     Text(s)
-                        .font(.mono(10, .medium))
+                        .font(.mono(11, .medium))
                         .tracking(0.8)
                         .textCase(.uppercase)
-                        .foregroundStyle(player.sleepActive ? Color.pulse : Color.white.opacity(0.5))
+                        .foregroundStyle(player.sleepActive ? Color.pulse : Color.white.opacity(0.62))
                         .lineLimit(1)
                         .frame(maxWidth: 200)
                         .transition(.opacity)
@@ -222,8 +222,8 @@ struct NowPlayingView: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 MarqueeText(text: player.current?.title ?? "", font: .condensed(30))
-                MarqueeText(text: (player.current?.artist ?? "").uppercased(), font: .mono(13, .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                MarqueeText(text: player.current?.artist ?? "", font: .system(size: 18, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.68))
             }
             Spacer(minLength: 0)
             sideButtons
@@ -250,8 +250,8 @@ struct NowPlayingView: View {
             .accessibilityLabel("Show Cover")
             VStack(alignment: .leading, spacing: 3) {
                 MarqueeText(text: player.current?.title ?? "", font: .condensed(21))
-                MarqueeText(text: (player.current?.artist ?? "").uppercased(), font: .mono(11, .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                MarqueeText(text: player.current?.artist ?? "", font: .system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.68))
             }
             Spacer(minLength: 0)
             sideButtons
@@ -316,7 +316,7 @@ struct NowPlayingView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: big ? 78 : 62, height: big ? 78 : 62)
                     .background(Color.pulse, in: .circle)
-                    .shadow(color: Color.pulse.opacity(0.35), radius: 16, y: 6)
+                    .shadow(color: Color.pulse.opacity(0.5), radius: 16, y: 6)
                     .contentShape(.circle)
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
@@ -345,7 +345,7 @@ struct NowPlayingView: View {
                     .contentTransition(.symbolEffect(.replace))
                 Circle().frame(width: 4, height: 4).opacity(on ? 1 : 0)
             }
-            .foregroundStyle(on ? Color.pulse : Color.white.opacity(0.5))
+            .foregroundStyle(on ? Color.pulse : Color.white.opacity(0.62))
             .frame(maxWidth: .infinity, minHeight: 60)
             .contentShape(.rect)
             .animation(.snappy(duration: 0.2), value: on)
@@ -577,7 +577,7 @@ struct WaveScrubber: View {
                     Text("-" + fmt(dur - frac * dur))
                 }
                 .font(.mono(11, .semibold))
-                .foregroundStyle(scrub != nil ? Color.pulse : Color.white.opacity(0.5))
+                .foregroundStyle(scrub != nil ? Color.pulse : Color.white.opacity(0.62))
             }
         }
         .onChange(of: touching) { _, now in if !now { finish() } }
@@ -663,7 +663,7 @@ struct DockCell: View {
                 .font(.system(size: 17, weight: .semibold))
                 .frame(height: 20)
             Text(title)
-                .font(.mono(9.5, .bold))
+                .font(.mono(10.5, .bold))
                 .tracking(1.2)
                 .textCase(.uppercase)
                 .lineLimit(1)
@@ -700,11 +700,11 @@ struct QueueHeader: View {
         HStack(spacing: 8) {
             Text(text)
                 .font(.mono(11, .bold))
-                .tracking(2)
+                .tracking(1.4)
                 .textCase(.uppercase)
                 .foregroundStyle(Color.pulse)
             if let count, count > 0 {
-                Text("\(count)").font(.mono(11, .bold)).foregroundStyle(.white.opacity(0.4))
+                Text("\(count)").font(.mono(11, .bold)).foregroundStyle(.white.opacity(0.68))
             }
         }
         .accessibilityElement(children: .combine)
@@ -723,10 +723,8 @@ struct QueueRow: View {
                     .foregroundStyle(Color.paper)
                 if !track.artist.isEmpty {
                     Text(track.artist)
-                        .font(.mono(10.5))
-                        .tracking(0.5)
-                        .textCase(.uppercase)
-                        .foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.6))
                 }
             }
             .lineLimit(1)
@@ -760,15 +758,13 @@ struct SongStatsView: View {
                     HStack(spacing: 16) {
                         ArtworkView(url: track.url, size: 96, radius: 8)
                             .modifier(Hairline(radius: 8))
-                            .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+                            .shadow(color: .black.opacity(0.55), radius: 12, y: 6)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(track.title).font(.condensed(26)).lineLimit(3)
                             if !track.artist.isEmpty {
                                 Text(track.artist)
-                                    .font(.mono(12))
-                                    .tracking(0.6)
-                                    .textCase(.uppercase)
-                                    .foregroundStyle(.white.opacity(0.55))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white.opacity(0.68))
                             }
                             if player.isFavorite(track) {
                                 Label("Favorite", systemImage: "star.fill")
