@@ -1,0 +1,27 @@
+Pulse 4.0.6 (build 50): no Wrapped button
+
+- The "Your Wrapped" banner at the top of Listening Stats is gone. Wrapped now only shows by itself on the 1st
+  (last month's, once, if you listened), with the 10:00 notification.
+
+Files: Stats.swift (banner removed), MonthlyWrapped.swift (comment), README.
+Version: 4.0.5 (49) → 4.0.6 (50).
+
+Pulse 5.0 (build 51): Playlists, Replay Wrapped, delete error alert
+
+- Playlists (Sources/Playlists.swift): Apple Music-style 2-column grid with 2×2 collage covers, detail header with
+  Play/Shuffle, drag-to-reorder, swipe-to-remove, multi-select song picker with search, and "Add to Playlist…" in
+  TrackActions (works from both Library and Now Playing). Stored by filename in Application Support/playlists.json,
+  pruned automatically when songs are deleted or removed externally, and counted in Storage.
+- Listening Stats: Restored the "Your Wrapped" card at the top opening WrappedView so past months and years can be
+  revisited anytime.
+- Delete error alert: When removing a song file fails, Pulse now shows a "Couldn't Delete Song" alert instead of
+  failing silently.
+
+Files: Playlists.swift (new), Player.swift, App.swift, Stats.swift, project.yml, Claude.txt.
+Version: 4.0.6 (50) → 5.0 (51).
+
+Post-review fixes (5.0 build 51):
+- Removed nonexistent Track.duration reference in PlaylistDetailView (compile fix).
+- Extracted DeleteErrorAlert so delete failures show even while Now Playing is open.
+- Reset EditMode when the last song is removed from a playlist.
+- Added O(1) tracksByName cache in Player, LatestWriter.flush() in saveState, and cached search folding in PlaylistSongPickerSheet.

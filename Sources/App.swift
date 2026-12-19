@@ -6,6 +6,147 @@ import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 import UniformTypeIdentifiers
 
+/// The app's accent, picked in Settings → Look and Feel. Observable, so every view using `Color.pulse` or the
+/// icon gradient redraws the moment it changes (no restart, no closed sheets).
+enum Accent: String, CaseIterable, Identifiable {
+    case pink, orange, green, blue, purple, mono
+    var id: Self { self }
+    var name: String { self == .mono ? "Graphite" : rawValue.capitalized }
+
+    /// Top and bottom of its gradient; the accent itself is the middle.
+    var gradient: (Color, Color) {
+        func c(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r / 255, green: g / 255, blue: b / 255) }
+        return switch self {
+        case .pink: (c(255, 94, 138), c(224, 36, 94))
+        case .orange: (c(255, 176, 32), c(255, 106, 0))
+        case .green: (c(52, 211, 120), c(20, 158, 90))
+        case .blue: (c(64, 156, 255), c(10, 96, 223))
+        case .purple: (c(196, 110, 255), c(124, 58, 237))
+        case .mono: (c(99, 99, 102), c(44, 44, 46))
+        }
+    }
+
+    var color: Color {
+        guard self == .mono else { return gradient.0.mix(with: gradient.1, by: 0.5) }
+        // Graphite: near-black in Light Mode, white in Dark Mode.
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1) })
+    }
+}
+
+@Observable final class Theme {
+    nonisolated(unsafe) static let shared = Theme()
+    var accent = Accent(rawValue: UserDefaults.standard.string(forKey: "accent") ?? "") ?? .pink {
+        didSet { UserDefaults.standard.set(accent.rawValue, forKey: "accent") }
+    }
+}
+
+extension Color {
+    /// The picked accent (buttons, highlights, the + button).
+    static var pulse: Color { Theme.shared.accent.color }
+    /// The accent's gradient, for songs without a cover, charts, cards and tiles (white symbols read on all of them).
+    static var iconTop: Color { Theme.shared.accent.gradient.0 }
+    static var iconBottom: Color { Theme.shared.accent.gradient.1 }
+}
+
+@main
+struct MusicPlayerApp: App {
+    @State private var player = Player()
+    var body: some Scene {
+        WindowGroup { RootView().environment(player) }
+    }
+}
+
+/// Reads as little player state as possible, so playing/pausing doesn't redraw the whole app.
+/// No tab bar: one songs screen, search under the title, and a floating glass mini player.
+struct RootView: View {
+    @Environment(Player.self) private var player
+    @Environment(\.scenePhase) private var phase
+    @State private var showNow = false
+    /// While the keyboard is up (searching) the mini player sits a bit higher, so it isn't squeezed against it.
+    @State private var keyboard = false
+    @State private var monthlyWrapped: WrapPeriod?
+
+    private func showMonthlyWrapped() {
+        // Not on top of the full player: then it waits for the next time Pulse comes to the front.
+        guard monthlyWrapped == nil, !showNow, let p = MonthlyWrapped.due(player.stats) else { return }
+        monthlyWrapped = p
+    }
+
+    var body: some View {
+        let playing = player.current != nil
+        NavigationStack {
+            LibraryView()
+                .environment(\.fullPlayerOpen, showNow)
+                // A real bar (not an overlay), like Apple Music: songs blur out behind it under a thin line.
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    if playing {
+                        MiniPlayer()
+                            .frame(height: 52)
+                            .contentShape(.capsule)
+                            .onTapGesture { if !MenuGuard.swallowTap() { showNow = true } }
+                            // Like Apple Music: swipe left/right to skip, swipe up to open the player.
+                            .gesture(DragGesture(minimumDistance: 20).onEnded { v in
+                                let dx = v.translation.width, dy = v.translation.height
+                                if dy < -40, abs(dy) > abs(dx) {
+                                    Haptic.tap()
+                                    showNow = true
+                                } else if abs(dx) > 60, abs(dx) > abs(dy) {
+                                    Haptic.tap()
+                                    if dx < 0 { player.next() } else { player.prev(restart: false) }
+                                }
+                            })
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 8)
+                            .padding(.bottom, keyboard ? 12 : 2)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .scrollEdgeEffectStyle(playing ? .hard : .soft, for: .bottom)
+        }
+        .animation(.snappy, value: playing)
+            .background(MenuTouchWatcherInstaller())
+            // Full screen like Apple Music: the cover color runs up under the notch.
+            .fullScreenCover(isPresented: $showNow) { NowPlayingView(isPresented: $showNow) }
+            // Last month's Wrapped, once at the start of a new month (like Spotify).
+            .fullScreenCover(item: $monthlyWrapped) { p in WrappedView(initial: p).environment(player) }
+            .onAppear {
+                // iOS asks once: "Pulse would like to send you notifications" (for the monthly Wrapped).
+                MonthlyWrapped.askOnce(player.stats)
+                showMonthlyWrapped()
+            }
+            .modifier(DeleteConfirm(active: !showNow))
+            .modifier(AddToPlaylistHost(active: !showNow))
+            .modifier(DeleteErrorAlert(active: !showNow))
+            // Files an import had to skip, so nothing disappears without a word.
+            .alert("Not Everything Was Added", isPresented: Binding(get: { player.importNotice != nil },
+                                                                   set: { if !$0 { player.importNotice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(player.importNotice ?? "")
+            }
+            // "Open with" from Files, AirDrop or the share sheet.
+            .onOpenURL { url in Task { await player.importFiles([url]) } }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                withAnimation(.smooth(duration: 0.25)) { keyboard = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                withAnimation(.smooth(duration: 0.25)) { keyboard = false }
+            }
+            // Read here (not in the App), so picking another accent recolors everything at once.
+            .tint(Color.pulse)
+            .onChange(of: phase) { _, p in
+                // Pick up songs that arrived while away (an "Open with" that was still copying).
+                if p == .active {
+                    // Songs that arrived while away get their lyrics too.
+                    Task { await player.reload() }
+                    showMonthlyWrapped()
+                }
+                if p == .background { player.saveState() }
+            }
+    }
+}
+
 /// One place for all haptics, so the Settings switch turns every one of them off.
 @MainActor enum Haptic {
     private static var on: Bool { UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true }
@@ -69,7 +210,7 @@ private final class MenuTouchWatcher: UIGestureRecognizer, UIGestureRecognizerDe
 }
 
 /// Puts the watcher on the app's window once.
-struct MenuTouchWatcherInstaller: UIViewRepresentable {
+private struct MenuTouchWatcherInstaller: UIViewRepresentable {
     final class Hook: UIView {
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -83,6 +224,146 @@ struct MenuTouchWatcherInstaller: UIViewRepresentable {
         return h
     }
     func updateUIView(_ v: Hook, context: Context) {}
+}
+
+// MARK: - Library
+
+struct LibraryView: View {
+    @Environment(Player.self) private var player
+    @AppStorage("sort") private var sort = SortMode.title
+    @AppStorage("favoritesOnly") private var favoritesOnly = false
+    @State private var importing = false
+    @State private var showSettings = false
+    @State private var query = ""
+
+    @State private var sortCache = SortCache()
+    @State private var searchCache = SearchCache()
+
+    /// Songs to show, and for songs found by their lyrics the matching line (shown instead of the artist).
+    private var songs: SearchCache.Found {
+        // Sorted once per library/sort change; filtering afterwards keeps the order, so typing in search stays fast.
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return searchCache.songs(sortCache.sorted(player.tracks, by: sort), library: player.tracks,
+                                 favorites: favoritesOnly ? player.favorites : nil, query: q,
+                                 lyrics: q.count >= 3 ? LyricsIndex.shared.version : 0)
+    }
+
+
+    private var emptyKind: EmptyKind {
+        if player.tracks.isEmpty { return .library }
+        return query.trimmingCharacters(in: .whitespaces).isEmpty ? .favorites : .search
+    }
+
+    var body: some View {
+        let found = songs
+        SongList(tracks: found.list, empty: emptyKind, query: player.tracks.isEmpty ? nil : $query, lyricLines: found.lines)
+            // The saved index is read once, the first time you search (one small file): nothing runs at launch.
+            .task(id: query.isEmpty) { if !query.isEmpty { await LyricsIndex.shared.load() } }
+
+            .navigationTitle("Songs")
+            // Small title in the bar, between ⚙ and the buttons: more room for search and songs.
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text("Songs").font(.subheadline.weight(.semibold))
+                        if !found.list.isEmpty {
+                            Text(found.list.count == 1 ? "1 song" : "\(found.list.count) songs")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.numericText())
+                        }
+                    }
+                    .padding(.top, 2)
+                    .animation(.snappy, value: found.list.count)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    // White like Apple Music's bar icons; only + keeps the accent color.
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                        .tint(.primary)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { PlaylistsView() } label: {
+                        Label("Playlists", systemImage: "music.note.list")
+                    }
+                    .tint(.primary)
+                }
+                ToolbarItem {
+                    Menu {
+                        Group {
+                            Picker("Sort By", selection: $sort) {
+                                ForEach(SortMode.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            // Filled star when on, not just the checkmark.
+                            Toggle("Favorites Only", systemImage: favoritesOnly ? "star.fill" : "star", isOn: $favoritesOnly)
+                        }
+                        .tint(.primary) // white star, like the other menus
+                    } label: {
+                        Label("Sort and Filter", systemImage: favoritesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                    }
+                    .menuOrder(.fixed)
+                    .tint(.primary)
+                }
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    Button("Add Songs", systemImage: "plus") { importing = true }
+                }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: Player.exts.compactMap { UTType(filenameExtension: $0) }, allowsMultipleSelection: true) { r in
+                if case .success(let urls) = r { Task { await player.importFiles(urls) } }
+            }
+            .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(item: Binding(get: { player.infoTrack }, set: { player.infoTrack = $0 })) { SongStatsView(track: $0) }
+            .onChange(of: favoritesOnly) { Haptic.select() }
+            .onChange(of: sort) { Haptic.select() }
+    }
+}
+
+enum EmptyKind { case library, favorites, search }
+
+/// The search field at the top of the song list. A list row (not the bar's search), so it scrolls with the songs;
+/// Cancel appears while typing, like Apple Music.
+struct LibrarySearchField: View {
+    @Environment(Player.self) private var player
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Songs, artists", text: $text)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !text.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 42)
+            .background(Color(.tertiarySystemFill), in: .capsule)
+            .contentShape(.capsule)
+            .onTapGesture { focused = true }
+
+            if focused {
+                Button("Cancel") {
+                    text = ""
+                    focused = false
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.pulse)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: focused)
+        // Picking a result (or Play / Shuffle) puts the keyboard away, like Apple Music; the results stay.
+        .onChange(of: player.current) { focused = false }
+    }
 }
 
 /// Remembers the last sort so it isn't redone on every redraw (each key typed in search, each sheet opening).
@@ -110,6 +391,151 @@ final class SortCache {
     }
 }
 
+/// The shown songs for the last filter and search, kept until one of them changes: opening a sheet, a play/pause or a
+/// favorite elsewhere no longer filters and searches the whole library again. Titles and artists are folded (no case,
+/// no accents) once per library change, so each key typed is a plain search instead of a locale-aware compare.
+final class SearchCache {
+    typealias Found = (list: [Track], lines: [URL: String])
+    private var library: [Track] = []
+    private var folded: [URL: (title: String, artist: String)] = [:]
+    private var input: (sorted: [Track], favorites: Set<String>?, query: String, lyrics: Int)?
+    private var output: Found = ([], [:])
+
+    @MainActor
+    func songs(_ sorted: [Track], library: [Track], favorites: Set<String>?, query q: String, lyrics: Int) -> Found {
+        if let i = input, i.query == q, i.lyrics == lyrics, i.favorites == favorites, i.sorted == sorted { return output }
+        input = (sorted, favorites, q, lyrics)
+        var list = sorted
+        if let favorites { list = list.filter { favorites.contains($0.url.lastPathComponent) } }
+        guard !q.isEmpty else {
+            output = (list, [:])
+            return output
+        }
+        if library != self.library {
+            self.library = library
+            folded = Dictionary(library.map { ($0.url, ($0.title.searchFolded, $0.artist.searchFolded)) },
+                                uniquingKeysWith: { a, _ in a })
+        }
+        let fq = q.searchFolded
+        func has(_ s: String) -> Bool { s.range(of: fq, options: .literal) != nil }
+        let byName = list.filter { t in
+            let f = folded[t.url] ?? (t.title.searchFolded, t.artist.searchFolded)
+            return has(f.title) || has(f.artist)
+        }
+        // Then songs with that line in their lyrics (3+ letters, so a single letter doesn't match everything).
+        var lines: [URL: String] = [:]
+        if q.count >= 3 {
+            let named = Set(byName.map(\.url))
+            for t in list where !named.contains(t.url) {
+                if let line = LyricsIndex.shared.line(t.url.lastPathComponent, folded: fq) { lines[t.url] = line }
+            }
+        }
+        output = (byName + list.filter { lines[$0.url] != nil }, lines)
+        return output
+    }
+}
+
+struct SongList: View {
+    @Environment(Player.self) private var player
+    let tracks: [Track]
+    let empty: EmptyKind
+    /// The search text; the field is the list's first row, so it scrolls away with Play and Shuffle.
+    var query: Binding<String>? = nil
+    /// Songs found by their lyrics: the matching line.
+    var lyricLines: [URL: String] = [:]
+
+    var body: some View {
+        let currentID = player.current?.id
+        List {
+            if let query {
+                LibrarySearchField(text: query)
+                    .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 20))
+                    .listRowSeparator(.hidden)
+            }
+            // Apple Music's Play / Shuffle buttons. They play exactly the songs shown (favorites only, search, sort).
+            if !tracks.isEmpty {
+                HStack(spacing: 16) {
+                    // The tap that closes a song's ⋯ menu must not start playback (same guard as the rows).
+                    Button {
+                        if !MenuGuard.swallowTap() { Haptic.tap(.medium); player.playAll(tracks, shuffled: false) }
+                    } label: { BigButtonLabel(title: "Play", icon: "play.fill") }
+                    Button {
+                        if !MenuGuard.swallowTap() { Haptic.tap(.medium); player.playAll(tracks, shuffled: true) }
+                    } label: { BigButtonLabel(title: "Shuffle", icon: "shuffle") }
+                }
+                .buttonStyle(RowPressStyle())
+                // Same side margins as the covers below, and Apple Music's gap before the first song.
+                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 22, trailing: 20))
+                .listRowSeparator(.hidden)
+            }
+            ForEach(tracks) { t in
+                TrackRow(track: t, list: tracks, playing: t.id == currentID, favorite: player.isFavorite(t), lyricLine: lyricLines[t.url])
+                    // Apple Music's 56 pt rows: 48 pt cover 20 pt from the edge, ⋯ 34 pt from the other edge.
+                    .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 14))
+                    .listRowSeparator(t.id == tracks.first?.id ? .hidden : .automatic, edges: .top)
+                    .contextMenu { TrackActions(track: t) }
+                    .tint(.primary) // white menu icons, like Apple Music
+                    // Swipe right = Add to Queue, like Apple Music. A full swipe triggers it straight away.
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
+                            player.addToQueue(t)
+                            Haptic.success()
+                        }
+                        .tint(Color(red: 0.42, green: 0.47, blue: 0.96))
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", systemImage: "trash") { player.pendingDelete = t }
+                            .tint(.red)
+                    }
+            }
+            // Inside the list (not an overlay) so it moves with pull-to-search and pull-to-refresh.
+            if tracks.isEmpty {
+                emptyView
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 100)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        // Scrolling the songs closes the keyboard, like Apple Music.
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable {
+            // A refresh that ends instantly makes the title and list jump while your finger is still pulling.
+            // Keep the spinner up for a moment, like Apple's apps do.
+            let start = ContinuousClock.now
+            await player.reload()
+            try? await Task.sleep(until: start + .seconds(1), clock: .continuous)
+        }
+    }
+
+    /// Apple Music's: a dark gray capsule with a white icon and title.
+    struct BigButtonLabel: View {
+        let title: String, icon: String
+        var body: some View {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Color(.secondarySystemBackground), in: .capsule)
+                .contentShape(.capsule)
+        }
+    }
+
+    @ViewBuilder private var emptyView: some View {
+        switch empty {
+        case .library:
+            ContentUnavailableView("No music yet", systemImage: "music.note",
+                                   description: Text("Tap + to add songs from Files, or AirDrop them and pick “Open with”."))
+        case .favorites:
+            ContentUnavailableView("No favorites yet", systemImage: "star",
+                                   description: Text("Tap the star in the player, or a song's ⋯ menu, to add it here."))
+        case .search:
+            ContentUnavailableView.search
+        }
+    }
+}
+
 /// The same actions in the row's ⋯ menu, its long-press menu and the full player's ⋯ menu.
 struct TrackActions: View {
     @Environment(Player.self) private var player
@@ -120,6 +546,7 @@ struct TrackActions: View {
         Section {
             Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(track); Haptic.success() }
             Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(track); Haptic.success() }
+            Button("Add to Playlist…", systemImage: "music.note.list") { player.playlistTrack = track }
         }
         Section {
             Button(fav ? "Unfavorite" : "Favorite", systemImage: fav ? "star.slash" : "star.fill") {
@@ -146,6 +573,22 @@ struct DeleteSongButton: View {
     }
 }
 
+/// Shows a delete failure on whichever surface is active (library or full-screen player).
+struct DeleteErrorAlert: ViewModifier {
+    @Environment(Player.self) private var player
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("Couldn't Delete Song",
+                      isPresented: Binding(get: { active && player.deleteError != nil },
+                                           set: { if !$0 { player.deleteError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(player.deleteError ?? "")
+        }
+    }
+}
+
 /// Every Delete goes through here, because it removes the file for good.
 struct DeleteConfirm: ViewModifier {
     @Environment(Player.self) private var player
@@ -166,9 +609,93 @@ struct DeleteConfirm: ViewModifier {
     }
 }
 
+/// Reads its own player state: only the playing row redraws on play/pause.
+struct TrackRow: View {
+    @Environment(Player.self) private var player
+    let track: Track
+    /// The list this row sits in: it's what plays after this song.
+    var list: [Track]? = nil
+    /// Passed in (not read from the player here), so a song change redraws only the old and new playing rows.
+    var playing = false
+    var favorite = false
+    /// Found by its lyrics: this line shows instead of the artist.
+    var lyricLine: String? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "star.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .opacity(favorite ? 1 : 0)
+                .frame(width: 12)
+            Button { if !MenuGuard.swallowTap() { player.play(track, in: list) } } label: {
+                HStack(spacing: 12) {
+                    ArtworkView(url: track.url, size: 48, radius: 5)
+                        .overlay { if playing { PlayingBadge() } }
+                    // Title and artist sit close together, like Apple Music.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(track.title).font(.body.leading(.tight)).foregroundStyle(.primary)
+                        if let lyricLine {
+                            Label(lyricLine, systemImage: "quote.bubble")
+                                .labelStyle(LyricMatchLabel())
+                                .font(.subheadline.leading(.tight))
+                                .foregroundStyle(.secondary)
+                        } else if !track.artist.isEmpty {
+                            Text(track.artist).font(.subheadline.leading(.tight)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityValue(Text(playing ? "Now Playing" : ""))
+            Menu {
+                TrackActions(track: track)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 40, height: 44)
+                    .contentShape(.rect)
+            }
+            .menuOrder(.fixed)
+            .tint(.primary)
+        }
+    }
+}
+
 extension EnvironmentValues {
     /// True while the full player covers the list, so list animations can rest.
     @Entry var fullPlayerOpen = false
+}
+
+struct PlayingBadge: View {
+    @Environment(Player.self) private var player
+    @Environment(\.fullPlayerOpen) private var covered
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.4)
+            // Bars follow the song's actual loudness, ~12 times a second, only while playing and visible.
+            TimelineView(.animation(minimumInterval: 1.0 / 12, paused: !player.isPlaying || covered)) { _ in
+                let lv = player.meter()
+                // The lock screen's wave: 7 thin bars, bass on the left to treble on the right, growing up and down
+                // from the center. A band with nothing in it is a dot (paused: all dots).
+                HStack(spacing: 1.75) {
+                    ForEach(0..<7, id: \.self) { i in
+                        Capsule().frame(width: 2, height: 2 + 15 * CGFloat(lv[i]))
+                    }
+                }
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(height: 18)
+                .animation(.smooth(duration: 0.18), value: lv)
+            }
+        }
+        .clipShape(.rect(cornerRadius: 5))
+        .onDisappear { player.stopMeter() }
+        .onChange(of: covered) { _, now in if now { player.stopMeter() } }
+    }
 }
 
 struct RowPressStyle: ButtonStyle {
@@ -185,6 +712,12 @@ struct ArtworkView: View {
     @Environment(\.displayScale) private var scale
     @State private var img: UIImage?
     @State private var loadedURL: URL?
+    @State private var reload = 0
+
+    private struct LoadID: Equatable {
+        let url: URL?
+        let reload: Int
+    }
 
     var body: some View {
         let px = size * scale
@@ -203,13 +736,411 @@ struct ArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipShape(.rect(cornerRadius: radius))
-        .task(id: url) {
+        .task(id: LoadID(url: url, reload: reload)) {
             guard let url, Artwork.cached(url, px: px) == nil else { return }
             let loaded = await Artwork.load(url, px: px)
             guard !Task.isCancelled else { return }
             img = loaded
             loadedURL = url
         }
+        // A replaced file keeps its URL, so `.task(id:)` alone would keep showing the old cover. Forget posts the
+        // URLs it cleared; drop this row's copy and let the task decode the new art.
+        .onReceive(NotificationCenter.default.publisher(for: Artwork.cacheCleared)) { note in
+            guard let cleared = note.object as? Set<URL>, let url, cleared.contains(url) else { return }
+            img = nil
+            loadedURL = nil
+            reload &+= 1
+        }
+    }
+}
+
+/// Rounded corners that follow the cover's size (6 pt small, 12 pt big), so they change smoothly as it moves.
+struct ArtShape: Shape {
+    func path(in r: CGRect) -> Path {
+        Path(roundedRect: r, cornerRadius: min(12, max(6, r.width * 0.036)), style: .continuous)
+    }
+}
+
+struct ArtPlaceholder: View {
+    var symbolSize: CGFloat
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.iconTop, .iconBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "music.note")
+                .font(.system(size: symbolSize, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+    }
+}
+
+/// Apple Music's mini player: art, title over artist, play and skip.
+struct MiniPlayer: View {
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ArtworkView(url: player.current?.url, size: 32, radius: 8)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(player.current?.title ?? "").font(.subheadline.weight(.semibold))
+                if let a = player.current?.artist, !a.isEmpty {
+                    Text(a).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+                if !MenuGuard.swallowTap() { player.toggle() }
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 38, height: 44)
+            Button("Next", systemImage: "forward.fill") { if !MenuGuard.swallowTap() { player.next() } }
+                .frame(width: 38, height: 44)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .font(.title3)
+        // Art sits as far from the left edge as the skip icon does from the right (the icons have ~6pt of air in their frames).
+        .padding(.leading, 13)
+        .padding(.trailing, 7)
+    }
+}
+
+// MARK: - Full player
+
+enum PlayerPane { case art, lyrics, queue }
+
+/// Full screen like Apple Music: the color fills the whole screen (up under the notch), the grabber sits just below it,
+/// and you drag it down from anywhere outside the queue/lyrics list. Lyrics and the queue open inside the player.
+struct NowPlayingView: View {
+    @Environment(Player.self) private var player
+    @Binding var isPresented: Bool
+    @AppStorage("coverColor") private var coverColor = true
+    @AppStorage("livingBackground") private var living = true
+    @State private var pane = PlayerPane.art
+    /// The song whose lyrics are being chosen (⋯ → Choose Lyrics).
+    @State private var choosingLyrics: Track?
+    @State private var drag: CGFloat = 0
+    @State private var closing = false
+    /// The cover's sideways slide while you swipe it to skip.
+    @State private var coverShift: CGFloat = 0
+    @State private var skipping = false
+    /// A drag picks its direction once: sideways skips (on the cover area), down closes.
+    @State private var dragAxis: Axis?
+    @GestureState private var dragging = false
+    @Namespace private var ns
+
+    private var bg: Color { coverColor ? player.background : Color(white: 0.32) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Capsule()
+                    .fill(.white.opacity(0.4))
+                    .frame(width: 38, height: 5)
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Close Player")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { close() }
+                if pane == .art {
+                    Spacer(minLength: 16)
+                    coverSlot.padding(.horizontal, 30)
+                    Spacer(minLength: 16)
+                    titleRow(small: false).padding(.horizontal, 30)
+                } else {
+                    titleRow(small: true).padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 6)
+                }
+            }
+            // The one cover, gliding between the big spot and the small one (never two covers cross-fading).
+            .overlay(alignment: .topLeading) { movingCover }
+            .contentShape(.rect)
+            .gesture(dismissDrag(cover: true))
+
+            if pane != .art {
+                Group {
+                    if pane == .lyrics {
+                        LyricsView(lyrics: player.lyrics, loading: player.lyricsLoading)
+                            .id(player.lyrics?.key ?? "none")
+                    } else {
+                        QueueList()
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                .transition(.opacity)
+            }
+
+            VStack(spacing: 0) {
+                ScrubBar().padding(.top, pane == .art ? 18 : 6)
+                transport.padding(.vertical, pane == .art ? 26 : 12)
+                VolumeBar()
+                bottomRow.padding(.top, 22).padding(.bottom, 8)
+            }
+            .padding(.horizontal, 30)
+            .contentShape(.rect)
+            .gesture(dismissDrag(cover: false))
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .background {
+            Group {
+                if coverColor, living {
+                    LivingBackground()
+                } else {
+                    LinearGradient(colors: [bg, bg.mix(with: .black, by: 0.45)], startPoint: .top, endPoint: .bottom)
+                        .animation(.easeInOut(duration: 0.6), value: bg)
+                }
+            }
+            .clipShape(.rect(cornerRadius: drag > 0 ? 40 : 0, style: .continuous))
+            .ignoresSafeArea()
+        }
+        .offset(y: drag)
+        .onChange(of: dragging) { _, now in
+            guard !now, !closing else { return }
+            dragAxis = nil
+            withAnimation(.spring(duration: 0.35)) {
+                drag = 0
+                if !skipping { coverShift = 0 }
+            }
+        }
+        .presentationBackground(.clear)
+        .sheet(item: $choosingLyrics) { LyricsChooser(track: $0) }
+        .background(StatusBarOwner())
+        .modifier(DeleteConfirm(active: true))
+        .modifier(DeleteErrorAlert(active: true))
+        .modifier(AddToPlaylistHost(active: true))
+        .onAppear { drag = 0; closing = false }
+        .onChange(of: player.current) { _, now in
+            if now == nil { isPresented = false }
+        }
+        // Like Apple Music: a song without lyrics goes back to the cover instead of showing "No Lyrics".
+        .onChange(of: player.lyrics == nil && !player.lyricsLoading) { _, none in
+            if none, pane == .lyrics, player.current != nil {
+                withAnimation(.spring(duration: 0.4, bounce: 0.15)) { pane = .art }
+            }
+        }
+    }
+
+    /// Down closes. Sideways on the cover area skips, like Apple Music (only while the big cover shows).
+    /// Sliders, buttons and the lists inside keep their own touches.
+    private func dismissDrag(cover: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .global)
+            .updating($dragging) { _, s, _ in s = true }
+            .onChanged { v in
+                guard !closing, !skipping else { return }
+                if dragAxis == nil {
+                    dragAxis = abs(v.translation.width) > abs(v.translation.height) ? .horizontal : .vertical
+                }
+                if dragAxis == .horizontal {
+                    if cover, pane == .art { coverShift = v.translation.width }
+                } else if drag > 0 || v.translation.height > 0 {
+                    drag = max(0, v.translation.height)
+                }
+            }
+            .onEnded { v in
+                let axis = dragAxis
+                dragAxis = nil
+                if axis == .horizontal {
+                    if cover, pane == .art { endCoverSwipe(v) }
+                } else if drag > 140 || (drag > 20 && v.predictedEndTranslation.height > 450) {
+                    close()
+                }
+            }
+    }
+
+    /// Far or fast enough: the cover flies out, the song changes and the new cover slides in from the other side.
+    private func endCoverSwipe(_ v: DragGesture.Value) {
+        let dx = v.translation.width, fling = v.predictedEndTranslation.width
+        guard abs(dx) > 90 || (abs(fling) > 300 && (fling < 0) == (dx < 0)) else {
+            withAnimation(.spring(duration: 0.35)) { coverShift = 0 }
+            return
+        }
+        let forward = dx < 0
+        let out: CGFloat = forward ? -520 : 520
+        skipping = true
+        Haptic.tap()
+        withAnimation(.easeIn(duration: 0.16)) { coverShift = out } completion: {
+            if forward { player.next() } else { player.prev(restart: false) }
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { coverShift = -out }
+            withAnimation(.spring(duration: 0.42, bounce: 0.12)) { coverShift = 0 } completion: { skipping = false }
+        }
+    }
+
+    private func close() {
+        closing = true
+        withAnimation(.easeOut(duration: 0.25)) { drag = 1100 } completion: {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { isPresented = false }
+        }
+    }
+
+    private func setPane(_ p: PlayerPane) {
+        Haptic.select()
+        withAnimation(.spring(duration: 0.4, bounce: 0.15)) { pane = pane == p ? .art : p }
+    }
+
+    @ViewBuilder private var artImage: some View {
+        if let art = player.art {
+            Image(uiImage: art).resizable().scaledToFill()
+        } else {
+            ArtPlaceholder(symbolSize: pane == .art ? 90 : 22)
+        }
+    }
+
+    /// Square art that shrinks back when paused, like the system player.
+    /// Where the big cover goes: an empty square, a bit smaller while paused (as real layout, not a scale effect, so the
+    /// move to the small cover starts from the size you actually see).
+    private var coverSlot: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                GeometryReader { g in
+                    Color.clear
+                        .matchedGeometryEffect(id: "bigArt", in: ns)
+                        .padding(player.isPlaying ? 0 : g.size.width * 0.11)
+                }
+            }
+    }
+
+    /// One cover view that follows whichever spot is showing (big, or small next to the title). The spots are empty, so
+    /// when they swap only this moves: no second copy fading in or out, which flickered as it reached the small size.
+    private var movingCover: some View {
+        artImage
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(ArtShape())
+            .background {
+                // The shadow follows the size too: full under the big cover, gone on the small one.
+                GeometryReader { g in
+                    let s = min(max((g.size.width - 60) / 200, 0), 1)
+                    ArtShape()
+                        .fill(.black.opacity(0.35 * s))
+                        .blur(radius: (player.isPlaying ? 28 : 10) * s)
+                        .offset(y: (player.isPlaying ? 16 : 6) * s)
+                }
+                .allowsHitTesting(false)
+            }
+            .matchedGeometryEffect(id: pane == .art ? "bigArt" : "smallArt", in: ns, isSource: false)
+            .offset(x: coverShift)
+            .animation(.spring(response: 0.45, dampingFraction: 0.72), value: player.isPlaying)
+            .onTapGesture { if pane != .art { setPane(pane) } }
+    }
+
+    private func titleRow(small: Bool) -> some View {
+        HStack(spacing: small ? 12 : 14) {
+            if small {
+                // Only the spot: the cover itself is movingCover.
+                Color.clear
+                    .frame(width: 56, height: 56)
+                    .matchedGeometryEffect(id: "smallArt", in: ns)
+            }
+            VStack(alignment: .leading, spacing: small ? 0 : 2) {
+                MarqueeText(text: player.current?.title ?? "", font: small ? .headline : .title3.bold())
+                MarqueeText(text: player.current?.artist ?? "", font: small ? .subheadline : .title3)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            if let t = player.current {
+                let fav = player.isFavorite(t)
+                Button(fav ? "Unfavorite" : "Favorite", systemImage: fav ? "star.fill" : "star") {
+                    if MenuGuard.swallowTap() { return }
+                    if fav { Haptic.tap() } else { Haptic.success() }
+                    player.toggleFavorite(t)
+                }
+                .symbolEffect(.bounce, value: fav)
+                // A very soft glow, only while it's a favorite.
+                .shadow(color: .white.opacity(fav ? 0.55 : 0), radius: 3)
+                .animation(.easeInOut(duration: 0.25), value: fav)
+                .frame(width: 32, height: 32)
+                // Only what makes sense for the song that's already playing.
+                Menu {
+                    Section {
+                        ShareLink(item: t.url) { Label("Share Song", systemImage: "square.and.arrow.up") }
+                        // Wrong lyrics (another version, a verse in another language): pick the right ones.
+                        Button("Choose Lyrics", systemImage: "quote.bubble") { choosingLyrics = t }
+                    }
+                    Section { DeleteSongButton(track: t) }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 32, height: 32)
+                        .background(.white.opacity(0.14), in: .circle)
+                }
+                .menuOrder(.fixed)
+                .tint(.primary)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .buttonStyle(.plain)
+    }
+
+    /// Sized like Apple Music's (a bit smaller than before).
+    private var transport: some View {
+        HStack(spacing: 0) {
+            Button("Previous", systemImage: "backward.fill") { if !MenuGuard.swallowTap() { Haptic.tap(); player.prev() } }
+                .font(.system(size: 30))
+            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+                if MenuGuard.swallowTap() { return }
+                Haptic.tap(.medium)
+                player.toggle()
+            }
+            .font(.system(size: 44))
+            .contentTransition(.symbolEffect(.replace))
+            Button("Next", systemImage: "forward.fill") { if !MenuGuard.swallowTap() { Haptic.tap(); player.next() } }
+                .font(.system(size: 30))
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(PressStyle())
+    }
+
+    /// Apple Music's row: Lyrics · AirPlay (with the speaker's name) · Queue. Shuffle and repeat live in the queue.
+    private var bottomRow: some View {
+        HStack(spacing: 0) {
+            ToggleIcon(systemImage: pane == .lyrics ? "quote.bubble.fill" : "quote.bubble", on: pane == .lyrics) {
+                if !MenuGuard.swallowTap() { setPane(.lyrics) }
+            }
+                .opacity(player.lyrics == nil && !player.lyricsLoading && pane != .lyrics ? 0.35 : 1)
+                .disabled(player.lyrics == nil && !player.lyricsLoading && pane != .lyrics)
+                .accessibilityLabel("Lyrics")
+                .frame(maxWidth: .infinity)
+            RouteButton()
+                .frame(maxWidth: .infinity)
+            ToggleIcon(systemImage: "list.bullet", on: pane == .queue) {
+                if !MenuGuard.swallowTap() { setPane(.queue) }
+            }
+                .accessibilityLabel("Queue")
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// The player's living background: the cover's colors (3×3, each where it sits on the cover) in a mesh that slowly drifts.
+/// The drift follows the song's play position, so it stands still while paused (no timer then), carries on exactly
+/// where it stopped, and a new song fades over to its own colors.
+struct LivingBackground: View {
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        // A slow drift (under a point per frame): 20 fps looks the same as 30 and costs a third less, like Wrapped's.
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !player.isPlaying)) { _ in
+            MeshGradient(width: 3, height: 3, points: Self.points(player.time), colors: player.palette, smoothsColors: true)
+        }
+        .animation(.easeInOut(duration: 0.9), value: player.palette)
+        // Darker towards the controls, so white text and the bars stay readable on any cover.
+        .overlay(LinearGradient(colors: [.clear, .black.opacity(0.4)], startPoint: .top, endPoint: .bottom))
+    }
+
+    /// Corners stay put, the edge points slide along their side and the middle one wanders: slow, never repeating quickly.
+    private static func points(_ t: TimeInterval) -> [SIMD2<Float>] {
+        func w(_ speed: Double, _ phase: Double, _ amp: Double = 0.14) -> Float { Float(sin(t * speed + phase) * amp) }
+        return [
+            [0, 0], [0.5 + w(0.21, 0), 0], [1, 0],
+            [0, 0.5 + w(0.17, 1)], [0.5 + w(0.13, 2, 0.2), 0.5 + w(0.19, 3, 0.2)], [1, 0.5 + w(0.23, 4)],
+            [0, 1], [0.5 + w(0.15, 5), 1], [1, 1],
+        ]
     }
 }
 
@@ -334,6 +1265,31 @@ struct AudioRoute: Equatable {
     private static func sym(_ name: String) -> String { UIImage(systemName: name) != nil ? name : "hifispeaker.fill" }
 }
 
+struct RouteButton: View {
+    @State private var route = AudioRoute.current()
+    var body: some View {
+        IconCircle(systemImage: route.icon, on: false)
+            // The real system picker sits on top, invisible, so a tap opens the AirPlay / Bluetooth list.
+            .overlay { RoutePicker() }
+            .overlay(alignment: .bottom) {
+                if let n = route.name {
+                    Text(n)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                        // A long name ("…'s AirPods Pro") gets "…" instead of running over the buttons next to it.
+                        .frame(width: 130)
+                        .offset(y: 16)
+                        .allowsHitTesting(false)
+                }
+            }
+            .accessibilityLabel(route.name.map { "Output: \($0)" } ?? "AirPlay")
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)) { _ in
+                route = AudioRoute.current()
+            }
+    }
+}
+
 struct RoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
@@ -350,6 +1306,7 @@ struct RoutePicker: UIViewRepresentable {
 /// so the song you hold gets a soft see-through highlight and only moves up and down, like Apple Music.
 struct QueueList: View {
     @Environment(Player.self) private var player
+    @AppStorage("coverColor") private var coverColor = true
     @State private var drag: QueueDrag?
     @State private var target = 0
     @State private var geo = QueueScroll()
@@ -363,31 +1320,61 @@ struct QueueList: View {
 
     var body: some View {
         let up = player.upcoming
+        // A plain VStack keeps the held row alive during auto-scroll, but VStack renders every child eagerly.
+        // Cap each section so a very long queue can't create hundreds of rows just to show the top of the list.
+        let next = Array(player.upNext.prefix(100))
         ScrollView {
-            // A plain VStack (Up Next is capped at 100 rows): a lazy one dropped the held row once auto-scroll carried
-            // it off screen, which cancelled the drag halfway and dropped the song in the wrong place.
             VStack(alignment: .leading, spacing: 0) {
-                // Shuffle and repeat live in the player's transport row now.
+                HStack(spacing: 10) {
+                    QueuePill(systemImage: "shuffle", on: player.shuffle) {
+                        if !MenuGuard.swallowTap() { Haptic.select(); player.toggleShuffle() }
+                    }
+                        .accessibilityLabel("Shuffle")
+                    QueuePill(systemImage: player.repeatMode.icon, on: player.repeatMode != .off) {
+                        if !MenuGuard.swallowTap() { Haptic.select(); player.cycleRepeat() }
+                    }
+                        .accessibilityLabel("Repeat")
+                        .accessibilityValue(player.repeatMode == .one ? "One" : player.repeatMode == .all ? "All" : "Off")
+                }
+                .padding(.leading, 24).padding(.trailing, 14).padding(.vertical, 8)
+
                 if !player.upNext.isEmpty {
                     HStack {
-                        QueueHeader(text: "Playing Next", count: player.upNext.count)
+                        QueueHeader(text: "Playing Next")
                         Spacer()
-                        Button("Clear") { Haptic.tap(); player.clearQueue() }
-                            .font(.mono(11, .bold))
-                            .tracking(1.5)
-                            .textCase(.uppercase)
-                            .foregroundStyle(Color.pulse)
+                        Button("Clear") { if !MenuGuard.swallowTap() { Haptic.tap(); player.clearQueue() } }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.7))
                     }
-                    .padding(.leading, 24).padding(.trailing, 20).padding(.top, 8).padding(.bottom, 6)
-                    ForEach(Array(player.upNext.enumerated()), id: \.offset) { i, t in
-                        row(t, index: i, part: .next, count: player.upNext.count) { player.playFromQueue(t, at: i) }
+                    .padding(.leading, 24).padding(.trailing, 20).padding(.top, 14).padding(.bottom, 6)
+                    ForEach(Array(next.enumerated()), id: \.offset) { i, t in
+                        row(t, index: i, part: .next, count: next.count) { player.playFromQueue(t, at: i) }
+                    }
+                    if player.upNext.count > next.count {
+                        Text("…and \(player.upNext.count - next.count) more")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.leading, 24)
+                            .padding(.top, 6)
                     }
                 }
 
-                QueueHeader(text: player.shuffle ? "Up Next · Shuffled" : "Up Next")
-                    .padding(.leading, 24).padding(.top, player.upNext.isEmpty ? 8 : 18).padding(.bottom, 6)
-                ForEach(Array(up.enumerated()), id: \.offset) { i, t in
-                    row(t, index: i, part: .upcoming, count: up.count) { player.jump(to: t) }
+                if !up.isEmpty {
+                    QueueHeader(text: player.shuffle ? "Up Next · Shuffled" : "Up Next")
+                        .padding(.leading, 24).padding(.top, 14).padding(.bottom, 6)
+                    // Capped like Playing Next: Up Next is the whole rest of the list, and with a big library the
+                    // eager VStack built a row for every song each time the queue opened.
+                    let shown = Array(up.prefix(100))
+                    ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
+                        row(t, index: i, part: .upcoming, count: shown.count) { player.jump(to: t) }
+                    }
+                    if up.count > shown.count {
+                        Text("…and \(up.count - shown.count) more")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.leading, 24)
+                            .padding(.top, 6)
+                    }
                 }
             }
             .padding(.bottom, 12)
@@ -420,7 +1407,7 @@ struct QueueList: View {
     private func row(_ t: Track, index i: Int, part: QueuePart, count: Int, play: @escaping () -> Void) -> some View {
         let held = drag?.part == part && drag?.from == i
         let y = offset(part, i)
-        let song = Button { Haptic.tap(); play() } label: { QueueRow(track: t) }
+        let song = Button { if !MenuGuard.swallowTap() { Haptic.tap(); play() } } label: { QueueRow(track: t) }
             .accessibilityActions {
                 if i > 0 { Button("Move Up") { commit(part, from: i, to: i - 1, track: t) } }
                 if i < count - 1 { Button("Move Down") { commit(part, from: i, to: i + 1, track: t) } }
@@ -436,13 +1423,16 @@ struct QueueList: View {
             } else {
                 song
             }
-            Image(systemName: "line.3.horizontal")
-                .font(.body)
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(width: 44, height: Self.rowHeight)
-                .contentShape(.rect)
-                .gesture(handleDrag(part, i, count, t))
-                .accessibilityHidden(true)
+            // Repeat One's single "Up Next" row is the current song coming round again; there is no order to drag.
+            if part != .upcoming || player.repeatMode != .one {
+                Image(systemName: "line.3.horizontal")
+                    .font(.body)
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(width: 44, height: Self.rowHeight)
+                    .contentShape(.rect)
+                    .gesture(handleDrag(part, i, count, t))
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.leading, 24)
         .padding(.trailing, 14)
@@ -452,9 +1442,8 @@ struct QueueList: View {
             // and only the card casts the shadow, not every letter and icon.
             if held {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.raised)
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.pulse.opacity(0.8), lineWidth: 1.5) }
-                    .shadow(color: .black.opacity(0.55), radius: 12, y: 5)
+                    .fill(liftColor)
+                    .shadow(color: .black.opacity(0.3), radius: 12, y: 5)
                     .padding(.horizontal, 10)
             }
         }
@@ -470,6 +1459,11 @@ struct QueueList: View {
         if d.from < target, i > d.from, i <= target { return -Self.rowHeight }
         if target < d.from, i >= target, i < d.from { return Self.rowHeight }
         return 0
+    }
+
+    /// The player's own color, a little lighter: the lifted row reads as raised on any cover color.
+    private var liftColor: Color {
+        (coverColor ? player.background : Color(white: 0.32)).mix(with: .white, by: 0.16)
     }
 
     private func handleDrag(_ part: QueuePart, _ i: Int, _ count: Int, _ t: Track) -> some Gesture {
@@ -571,6 +1565,49 @@ struct QueueScroll: Equatable {
     var content: CGFloat = 0
 }
 
+struct QueueHeader: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.headline).foregroundStyle(.white.opacity(0.85))
+    }
+}
+
+/// Apple Music's queue buttons: a capsule that lights up when on.
+struct QueuePill: View {
+    let systemImage: String
+    let on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(on ? Color.black.opacity(0.8) : .white)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(.white.opacity(on ? 0.85 : 0.14), in: .capsule)
+                .contentShape(.capsule)
+                .animation(.snappy(duration: 0.2), value: on)
+        }
+        .buttonStyle(ScaleStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct QueueRow: View {
+    let track: Track
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(url: track.url, size: 48, radius: 5)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(track.title).font(.body.leading(.tight)).foregroundStyle(.primary)
+                if !track.artist.isEmpty { Text(track.artist).font(.subheadline.leading(.tight)).foregroundStyle(.secondary) }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+    }
+}
+
 /// Thin bar that grows while you drag it. Absolute: jumps to where you touch.
 /// Relative: moves from where it was by how far you drag, so you can grab it anywhere.
 struct SliderBar: View {
@@ -593,8 +1630,7 @@ struct SliderBar: View {
                 Rectangle().fill(.white.opacity(0.22))
                 // Fill and track always get thinner together when you let go (the fill used to snap thin first).
                 // Only the fill's length may glide, for volume button presses.
-                // Lights up in the accent while your finger is on it.
-                Rectangle().fill(live == nil ? Color.paper.opacity(0.75) : Color.pulse)
+                Rectangle().fill(.white.opacity(live == nil ? 0.7 : 1))
                     .mask(alignment: .leading) {
                         Rectangle()
                             .frame(width: w * min(max(live ?? value, 0), 1), height: 40)
@@ -639,6 +1675,36 @@ struct SliderBar: View {
     }
 }
 
+/// Song progress. Redraws twice a second at most, and not at all while paused or dragging.
+struct ScrubBar: View {
+    @Environment(Player.self) private var player
+    @State private var scrub: Double?
+
+    var body: some View {
+        // Redraw after a seek even while paused (the timeline is stopped then).
+        let _ = player.seekCount
+        TimelineView(.animation(minimumInterval: 0.5, paused: !player.isPlaying || scrub != nil)) { _ in
+            let dur = max(player.duration, 0.01)
+            let frac = min(max(scrub ?? player.time / dur, 0), 1)
+            VStack(spacing: 4) {
+                SliderBar(value: frac, label: "Position", onChange: { scrub = $0 }, onEnd: { player.seek($0 * dur); scrub = nil })
+                HStack {
+                    Text(fmt(frac * dur))
+                    Spacer()
+                    Text("-" + fmt(dur - frac * dur))
+                }
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+    }
+
+    private func fmt(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t.isFinite ? t : 0))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
 /// Our own bar drives the real system volume through a hidden MPVolumeView,
 /// which also keeps the volume pop-up from covering the player.
 /// Smooth like Apple Music: while you drag, the system's own (slightly late) volume reports are ignored so the
@@ -675,7 +1741,7 @@ struct VolumeBar: View {
             Image(systemName: "speaker.wave.3.fill")
         }
         .font(.caption)
-        .foregroundStyle(.white.opacity(0.68))
+        .foregroundStyle(.white.opacity(0.55))
         .background {
             HiddenVolumeView(host: host)
                 .frame(width: 1, height: 1)
@@ -692,8 +1758,16 @@ struct VolumeBar: View {
 
 final class VolumeHost {
     weak var view: MPVolumeView?
-    func set(_ v: Float) {
-        (view?.subviews.first { $0 is UISlider } as? UISlider)?.value = v
+    func set(_ value: Float) {
+        // The slider isn't guaranteed to be a direct subview on every iOS: look through the whole view tree.
+        func slider(in view: UIView) -> UISlider? {
+            if let s = view as? UISlider { return s }
+            for sub in view.subviews {
+                if let s = slider(in: sub) { return s }
+            }
+            return nil
+        }
+        if let root = view, let s = slider(in: root) { s.value = value }
     }
 }
 
@@ -710,6 +1784,32 @@ struct HiddenVolumeView: UIViewRepresentable {
     func updateUIView(_ v: MPVolumeView, context: Context) {}
 }
 
+/// Round icon: dim when off, white with a soft full-size circle when on.
+struct IconCircle: View {
+    let systemImage: String
+    let on: Bool
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white.opacity(on ? 1 : 0.6))
+            .frame(width: 44, height: 44)
+            .background(.white.opacity(on ? 0.2 : 0), in: .circle)
+            .contentShape(.circle)
+            .animation(.snappy(duration: 0.2), value: on)
+    }
+}
+
+struct ToggleIcon: View {
+    let systemImage: String
+    let on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { IconCircle(systemImage: systemImage, on: on) }
+            .buttonStyle(ScaleStyle())
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct ScaleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -718,11 +1818,91 @@ struct ScaleStyle: ButtonStyle {
     }
 }
 
-/// The exported stats file.
-struct StatsDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+/// Big plain icon buttons that dip and get a soft circle when pressed.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 80, height: 80)
+            .background(.white.opacity(configuration.isPressed ? 0.15 : 0), in: .circle)
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Song stats
+
+/// A song's ⋯ → Song Stats: how much you've listened to it, plus file details.
+struct SongStatsView: View {
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    let track: Track
+    @State private var duration: Double?
+    @State private var size: Int?
+
+    var body: some View {
+        let s = player.stats
+        let key = track.url.lastPathComponent
+        let secs = s.songs[key] ?? 0
+        let plays = s.songPlays[key] ?? 0
+        // Same order as Top Songs: plays first, then time.
+        let ranked = s.songs.sorted { (s.songPlays[$0.key] ?? 0, $0.value) > (s.songPlays[$1.key] ?? 0, $1.value) }
+        let rank = ranked.firstIndex { $0.key == key }.map { $0 + 1 }
+        NavigationStack {
+            List {
+                Section {
+                    VStack(spacing: 8) {
+                        ArtworkView(url: track.url, size: 150, radius: 12)
+                            .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+                        Text(track.title).font(.title3.bold()).multilineTextAlignment(.center)
+                        if !track.artist.isEmpty { Text(track.artist).foregroundStyle(.secondary) }
+                        if player.isFavorite(track) {
+                            Label("Favorite", systemImage: "star.fill").font(.caption.weight(.semibold)).foregroundStyle(Color.pulse)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                }
+                Section("Listening") {
+                    LabeledContent("Plays", value: "\(plays)")
+                    LabeledContent("Time Listened", value: secs < 1 ? "None yet" : StatsView.time(secs))
+                    if let rank, secs >= 1 { LabeledContent("Rank", value: "#\(rank) of \(ranked.count) songs") }
+                    if s.seconds > 0, secs >= 1 {
+                        LabeledContent("Share of All Listening", value: (secs / s.seconds).formatted(.percent.precision(.fractionLength(0...1))))
+                    }
+                    if let d = duration, d > 0, secs >= 1 {
+                        LabeledContent("Full Listens", value: (secs / d).formatted(.number.precision(.fractionLength(1))) + "×")
+                    }
+                    LabeledContent("First Played", value: s.firstPlayed[key].map { $0.formatted(date: .abbreviated, time: .omitted) }
+                                   ?? (secs >= 1 ? "Before this update" : "Never"))
+                    if let last = s.lastPlayed[key] {
+                        LabeledContent("Last Played", value: last.formatted(.relative(presentation: .named)))
+                    }
+                }
+                Section("File") {
+                    if track.added != .distantPast {
+                        LabeledContent("Added", value: track.added.formatted(date: .abbreviated, time: .omitted))
+                    }
+                    if let d = duration { LabeledContent("Length", value: Duration.seconds(d).formatted(.time(pattern: .minuteSecond))) }
+                    LabeledContent("Format", value: track.url.pathExtension.uppercased())
+                    if let size { LabeledContent("Size", value: Int64(size).formatted(.byteCount(style: .file))) }
+                    LabeledContent("File Name", value: key)
+                }
+            }
+            .navigationTitle("Song Stats")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        // Count the song that's playing right now too.
+        .onAppear { player.logListening() }
+        .task {
+            size = try? track.url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            if let t = try? await AVURLAsset(url: track.url).load(.duration), t.seconds.isFinite { duration = t.seconds }
+        }
+    }
 }

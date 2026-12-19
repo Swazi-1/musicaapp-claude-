@@ -3,47 +3,38 @@ import UniformTypeIdentifiers
 
 // MARK: - Settings
 
-/// The You tab. Your listening as a big orange block on top, then each group of options as a dark card,
-/// with small live previews (crossfade, player color) so every setting shows what it does.
+private enum LibrarySheet: String, Identifiable {
+    case songs, favorites, storage
+    var id: String { rawValue }
+}
+
+/// The gear button. Cards instead of a plain list: your listening on top, then each group of options as one
+/// rounded card, with small live previews (crossfade, player color) so every setting shows what it does.
 struct SettingsView: View {
     @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("alwaysShuffle") private var alwaysShuffle = false
     @AppStorage("crossfade") private var crossfade = 0.0
     @AppStorage("haptics") private var haptics = true
     @AppStorage("coverColor") private var coverColor = true
-    @AppStorage("accent") private var accent = Accent.signal.rawValue
-    @State private var exporting = false
-    @State private var exportDoc: StatsDocument?
-    @State private var importing = false
-    @State private var pendingImport: ListenStats?
-    @State private var importFailed = false
+    @AppStorage("livingBackground") private var living = true
     @State private var storage: Int64?
+    @State private var librarySheet: LibrarySheet?
 
     /// Shown in the "From Cover" preview when nothing is playing.
-    private static let sampleColor = Color(hue: 0.58, saturation: 0.55, brightness: 0.42)
+    private static let samplePurple = Color(hue: 0.74, saturation: 0.55, brightness: 0.4)
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Your music, your way")
-                            .font(.mono(11, .bold))
-                            .tracking(1.6)
-                            .textCase(.uppercase)
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("YOU").font(.display(56)).foregroundStyle(Color.paper)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-
                     NavigationLink { StatsView() } label: { ListeningCard(stats: player.stats) }
                         .buttonStyle(CardPressStyle())
                         .accessibilityHint("Opens Listening Stats")
 
                     SettingsGroup("Playback") {
                         SettingsCard {
-                            SettingsToggle(icon: "shuffle", title: "Always Shuffle",
+                            SettingsToggle(icon: "shuffle", colors: [.orange, .pink], title: "Always Shuffle",
                                            subtitle: "Every song you tap plays shuffled", isOn: $alwaysShuffle)
                             CardDivider()
                             CrossfadeControl(seconds: $crossfade)
@@ -52,85 +43,51 @@ struct SettingsView: View {
 
                     SettingsGroup("Look and Feel") {
                         SettingsCard {
-                            PlayerLookPicker(coverColor: $coverColor,
-                                             sample: player.current == nil ? Self.sampleColor : player.background)
+                            AccentPicker()
                             CardDivider()
-                            SettingsToggle(icon: "hand.tap.fill", title: "Haptics",
+                            PlayerLookPicker(coverColor: $coverColor,
+                                             sample: player.current == nil ? Self.samplePurple : player.background)
+                            // Only From Cover has cover colors to move, so the switch only shows then.
+                            if coverColor {
+                                CardDivider()
+                                SettingsToggle(icon: "sparkles", colors: [.purple, .pink], title: "Living Background",
+                                               subtitle: "The cover's colors slowly move behind the player", isOn: $living)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
+                            CardDivider()
+                            SettingsToggle(icon: "hand.tap.fill", colors: [.teal, .blue], title: "Haptics",
                                            subtitle: "Little taps on buttons and swipes", isOn: $haptics)
                         }
                     }
 
-                    SettingsGroup("Accent", footer: "Recolors buttons, the waveform, the record's ring and every highlight.") {
-                        SettingsCard {
-                            HStack(spacing: 0) {
-                                ForEach(Accent.allCases) { a in
-                                    let on = accent == a.rawValue
-                                    Button { accent = a.rawValue } label: {
-                                        VStack(spacing: 8) {
-                                            Circle()
-                                                .fill(a.color)
-                                                .frame(width: 34, height: 34)
-                                                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 13, weight: .black)).foregroundStyle(Color.ink) } }
-                                                .padding(4)
-                                                .overlay { Circle().strokeBorder(on ? a.color : .clear, lineWidth: 2) }
-                                            Text(a.name)
-                                                .font(.mono(10.5, .bold))
-                                                .textCase(.uppercase)
-                                                .foregroundStyle(on ? Color.paper : Color.white.opacity(0.6))
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .contentShape(.rect)
-                                    }
-                                    .buttonStyle(ScaleStyle())
-                                    .accessibilityLabel(a.name)
-                                    .accessibilityAddTraits(on ? .isSelected : [])
-                                }
-                            }
-                            .padding(.vertical, 16)
-                        }
-                    }
-
-                    SettingsGroup("Backup", footer: "Export saves your listening stats as a file (Files, iCloud Drive, AirDrop). Import brings them back, on this iPhone or a new one.") {
-                        HStack(spacing: 10) {
-                            Button {
-                                player.logListening()
-                                exportDoc = StatsDocument(data: player.stats.exported())
-                                exporting = true
-                            } label: {
-                                ActionTile(icon: "square.and.arrow.up", title: "Export Stats", subtitle: "Save a backup file")
-                            }
+                    SettingsGroup("Search") {
+                        NavigationLink { LyricsSearchView() } label: { LyricsSearchRow() }
                             .buttonStyle(CardPressStyle())
-                            .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json,
-                                          defaultFilename: "Pulse Listening Stats \(Date.now.formatted(.iso8601.year().month().day()))") { r in
-                                if case .success = r { Haptic.success() }
-                            }
-
-                            Button { importing = true } label: {
-                                ActionTile(icon: "square.and.arrow.down", title: "Import Stats", subtitle: "Add to or replace yours")
-                            }
-                            .buttonStyle(CardPressStyle())
-                            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
-                                guard case .success(let url) = r else { return }
-                                let ok = url.startAccessingSecurityScopedResource()
-                                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                                if let data = try? Data(contentsOf: url), let s = ListenStats.imported(from: data) {
-                                    pendingImport = s
-                                } else {
-                                    importFailed = true
-                                }
-                            }
-                        }
                     }
 
                     SettingsGroup("Library") {
-                        HStack(spacing: 10) {
-                            LibraryStat(icon: "music.note", value: "\(player.tracks.count)",
-                                        label: player.tracks.count == 1 ? "Song" : "Songs")
-                            LibraryStat(icon: "star.fill", value: "\(player.favorites.count)",
-                                        label: player.favorites.count == 1 ? "Favorite" : "Favorites")
-                            LibraryStat(icon: "internaldrive.fill",
-                                        value: storage.map { $0.formatted(.byteCount(style: .file)) } ?? "–",
-                                        label: "Storage")
+                        HStack(spacing: 12) {
+                            Button { librarySheet = .songs } label: {
+                                LibraryStat(icon: "music.note", value: "\(player.tracks.count)",
+                                            label: player.tracks.count == 1 ? "Song" : "Songs", chevron: true)
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .accessibilityHint("Shows your top 3 played songs")
+
+                            Button { librarySheet = .favorites } label: {
+                                LibraryStat(icon: "star.fill", value: "\(player.favorites.count)",
+                                            label: player.favorites.count == 1 ? "Favorite" : "Favorites", chevron: true)
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .accessibilityHint("Shows your favorite songs")
+
+                            Button { librarySheet = .storage } label: {
+                                LibraryStat(icon: "internaldrive.fill",
+                                            value: storage.map { $0.formatted(.byteCount(style: .file)) } ?? "–",
+                                            label: "Storage", chevron: true)
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .accessibilityHint("Shows what is using storage")
                         }
                     }
 
@@ -139,27 +96,26 @@ struct SettingsView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
                 .padding(.bottom, 30)
+                .animation(.smooth, value: coverColor)
             }
-            .background(Color.ink)
-            .navigationTitle("You")
-            .toolbar(.hidden, for: .navigationBar)
-            .confirmationDialog("Import Listening Stats?",
-                                isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
-                                titleVisibility: .visible, presenting: pendingImport) { s in
-                Button("Add to My Stats") { player.importStats(s, merge: true); Haptic.success() }
-                Button("Replace My Stats", role: .destructive) { player.importStats(s, merge: false); Haptic.success() }
-            } message: { s in
-                Text("This file has \(StatsView.time(s.seconds)) of listening and \(s.plays) plays.")
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                }
             }
-            .alert("Can't Import", isPresented: $importFailed) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("That file isn't a Pulse listening stats export.")
+            .sheet(item: $librarySheet) { sheet in
+                switch sheet {
+                case .songs: TopSongsSheet()
+                case .favorites: FavoritesSheet()
+                case .storage: StorageSheet()
+                }
             }
         }
         .tint(.pulse)
         .onAppear { player.logListening() }
-        .task(id: player.tracks.count) { storage = await player.storageUsed() }
+        .task(id: player.tracks) { storage = await player.storageUsed() }
         .onChange(of: alwaysShuffle) { _, on in
             Haptic.select()
             if on, !player.shuffle { player.toggleShuffle() }
@@ -168,13 +124,14 @@ struct SettingsView: View {
         // A new crossfade length counts for the song that's playing too, not only from the next one.
         .onChange(of: crossfade) { Haptic.select(); player.refreshPlan() }
         .onChange(of: coverColor) { Haptic.select() }
-        .onChange(of: accent) { Haptic.success() }
     }
 }
 
+// MARK: - Backup
+
 // MARK: - Building blocks
 
-/// A short orange rule and a spaced-out mono heading over a card or a row of tiles, with optional small print under it.
+/// A bold heading over a card or a row of tiles, with optional small print under it.
 struct SettingsGroup<Content: View>: View {
     let title: String
     let footer: String?
@@ -188,23 +145,16 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Rectangle().fill(Color.pulse).frame(width: 14, height: 2)
-                Text(title)
-                    .font(.mono(12, .bold))
-                    .tracking(1.5)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.paper.opacity(0.85))
-            }
-            .padding(.leading, 2)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            Text(title)
+                .font(.title3.bold())
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
             content
             if let footer {
                 Text(footer)
                     .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.58))
-                    .padding(.horizontal, 2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
             }
         }
     }
@@ -216,37 +166,34 @@ struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content }
             .padding(.horizontal, 16)
-            .card()
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 
-/// Lines up with the text, not the icon.
+/// Lines up with the text, not the icon, like the system's own dividers.
 struct CardDivider: View {
-    var inset: CGFloat = 46
-    var body: some View {
-        Rectangle()
-            .fill(.white.opacity(0.07))
-            .frame(height: 1)
-            .padding(.leading, inset)
-    }
+    var body: some View { Divider().padding(.leading, 46) }
 }
 
-/// A small square with an orange symbol.
+/// A small colored square with a white symbol.
 struct IconTile: View {
     let systemImage: String
+    let colors: [Color]
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(Color.pulse)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
             .frame(width: 32, height: 32)
-            .background(Color.pulse.opacity(0.14), in: .rect(cornerRadius: 9, style: .continuous))
+            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: .rect(cornerRadius: 9, style: .continuous))
             .accessibilityHidden(true)
     }
 }
 
 private struct SettingsToggle: View {
     let icon: String
+    let colors: [Color]
     let title: String
     let subtitle: String
     @Binding var isOn: Bool
@@ -254,14 +201,15 @@ private struct SettingsToggle: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: 14) {
-                IconTile(systemImage: icon)
+                IconTile(systemImage: icon, colors: colors)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 16, weight: .medium))
-                    Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    Text(title)
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
-        .tint(.pulse)
+        // Apple's green switch: a white switch on a white accent (Dark Mode) would hide its knob.
+        .tint(.green)
         .padding(.vertical, 12)
     }
 }
@@ -291,46 +239,43 @@ private struct ListeningCard: View {
         let top = max(week.max() ?? 0, 60)
         let streak = StatsView.streak(stats)
         HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Your Listening")
-                    .font(.mono(11, .bold))
-                    .tracking(1.4)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.ink.opacity(0.7))
-                Text(stats.seconds < 1 ? "NOTHING YET" : StatsView.big(stats.seconds).uppercased())
-                    .font(.display(46))
-                    .foregroundStyle(Color.ink)
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Your Listening", systemImage: "waveform")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                Text(stats.seconds < 1 ? "Nothing yet" : StatsView.big(stats.seconds))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+                    .minimumScaleFactor(0.6)
                 Label(streak == 1 ? "1 day streak" : "\(streak) day streak", systemImage: "flame.fill")
-                    .font(.mono(11, .bold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.ink.opacity(0.75))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.85))
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 5) {
                 ForEach(0..<7, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.ink.opacity(i == 6 ? 1 : 0.3))
+                    Capsule()
+                        .fill(.white.opacity(i == 6 ? 1 : 0.5))
                         .frame(width: 8, height: CGFloat(max(6, 58 * week[i] / top)))
                 }
             }
             .frame(height: 58, alignment: .bottom)
             .accessibilityHidden(true)
-            Image(systemName: "arrow.up.right")
-                .font(.system(size: 14, weight: .black))
-                .foregroundStyle(Color.ink)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white.opacity(0.7))
         }
         .padding(18)
         .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.pulse)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(LinearGradient(colors: [.iconTop, .iconBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(alignment: .topTrailing) {
-                    Circle().stroke(Color.ink.opacity(0.08), lineWidth: 18).frame(width: 170, height: 170).offset(x: 60, y: -80)
+                    Circle().fill(.white.opacity(0.12)).frame(width: 160, height: 160).offset(x: 50, y: -70)
                 }
-                .clipShape(.rect(cornerRadius: 24, style: .continuous))
+                .clipShape(.rect(cornerRadius: 26, style: .continuous))
         }
-        .contentShape(.rect(cornerRadius: 24))
+        .contentShape(.rect(cornerRadius: 26))
         .accessibilityElement(children: .combine)
     }
 }
@@ -343,16 +288,16 @@ private struct CrossfadeControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                IconTile(systemImage: "wave.3.right")
+                IconTile(systemImage: "wave.3.right", colors: [.cyan, .blue])
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Crossfade").font(.system(size: 16, weight: .medium))
+                    Text("Crossfade")
                     Text(seconds < 1 ? "Off: songs play back to back, gapless" : "Each song blends into the next")
                         .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Text(seconds < 1 ? "GAPLESS" : "\(Int(seconds)) S")
-                    .font(.mono(12, .bold))
+                Text(seconds < 1 ? "Gapless" : "\(Int(seconds)) s")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Color.pulse)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -371,6 +316,9 @@ private struct CrossfadeControl: View {
 /// Two songs on a timeline: the end of the first fades out over the start of the second by the crossfade length.
 private struct CrossfadeDiagram: View {
     let seconds: Double
+    /// Graphite's grays vanish on the dark card: then the bars use the text color (white in Dark Mode) instead.
+    private var outgoing: Color { Theme.shared.accent == .mono ? Color.primary.opacity(0.5) : .iconBottom }
+    private var incoming: Color { Theme.shared.accent == .mono ? Color.primary : .iconTop }
 
     var body: some View {
         GeometryReader { g in
@@ -381,28 +329,65 @@ private struct CrossfadeDiagram: View {
             let fade = min(overlap / bar, 1)
             ZStack(alignment: .topLeading) {
                 Capsule()
-                    .fill(LinearGradient(stops: [.init(color: .paper, location: 0),
-                                                 .init(color: .paper, location: 1 - fade),
-                                                 .init(color: .paper.opacity(0.1), location: 1)],
+                    .fill(LinearGradient(stops: [.init(color: outgoing, location: 0),
+                                                 .init(color: outgoing, location: 1 - fade),
+                                                 .init(color: outgoing.opacity(0.12), location: 1)],
                                          startPoint: .leading, endPoint: .trailing))
-                    .frame(width: bar, height: 12)
+                    .frame(width: bar, height: 14)
                 Capsule()
-                    .fill(LinearGradient(stops: [.init(color: .pulse.opacity(0.1), location: 0),
-                                                 .init(color: .pulse, location: fade),
-                                                 .init(color: .pulse, location: 1)],
+                    .fill(LinearGradient(stops: [.init(color: incoming.opacity(0.12), location: 0),
+                                                 .init(color: incoming, location: fade),
+                                                 .init(color: incoming, location: 1)],
                                          startPoint: .leading, endPoint: .trailing))
-                    .frame(width: bar, height: 12)
+                    .frame(width: bar, height: 14)
                     .offset(x: bar - overlap + gap, y: 20)
             }
         }
-        .frame(height: 32)
+        .frame(height: 34)
         .accessibilityHidden(true)
     }
 }
 
 // MARK: - Player color
 
-/// Two little players side by side: pick the look by tapping it.
+/// Two mini players side by side: pick the look by tapping it.
+/// Settings → Look and Feel → Accent Color: a row of color dots, the picked one ringed.
+private struct AccentPicker: View {
+    var body: some View {
+        let theme = Theme.shared
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                IconTile(systemImage: "swatchpalette.fill", colors: [.iconTop, .iconBottom])
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Accent Color")
+                    Text(theme.accent.name).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 0) {
+                ForEach(Accent.allCases) { a in
+                    let (top, bottom) = a.gradient
+                    Button {
+                        Haptic.select()
+                        withAnimation(.snappy) { theme.accent = a }
+                    } label: {
+                        Circle()
+                            .fill(LinearGradient(colors: [top, bottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 34, height: 34)
+                            .padding(4)
+                            .overlay { Circle().strokeBorder(Color.primary, lineWidth: theme.accent == a ? 2.5 : 0) }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(a.name)
+                    .accessibilityAddTraits(theme.accent == a ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.vertical, 12)
+    }
+}
+
 private struct PlayerLookPicker: View {
     @Binding var coverColor: Bool
     let sample: Color
@@ -410,15 +395,15 @@ private struct PlayerLookPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                IconTile(systemImage: "paintpalette.fill")
+                IconTile(systemImage: "paintpalette.fill", colors: [.purple, .indigo])
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Player Color").font(.system(size: 16, weight: .medium))
-                    Text("The glow behind the full player").font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    Text("Player Color")
+                    Text("The full player's background").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 12) {
                 option("From Cover", color: sample, selected: coverColor) { coverColor = true }
-                option("Plain", color: Color(white: 0.3), selected: !coverColor) { coverColor = false }
+                option("Plain", color: Color(white: 0.32), selected: !coverColor) { coverColor = false }
             }
         }
         .padding(.vertical, 14)
@@ -428,19 +413,15 @@ private struct PlayerLookPicker: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 PlayerPreview(color: color)
-                    .frame(height: 110)
+                    .frame(height: 104)
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(selected ? Color.pulse : Color.white.opacity(0.08), lineWidth: selected ? 2.5 : 1)
+                            .strokeBorder(Color.pulse, lineWidth: selected ? 3 : 0)
                     }
                 HStack(spacing: 6) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? Color.pulse : Color.white.opacity(0.68))
-                    Text(title)
-                        .font(.mono(11, .bold))
-                        .tracking(1)
-                        .textCase(.uppercase)
-                        .foregroundStyle(Color.paper)
+                        .foregroundStyle(selected ? Color.pulse : Color.secondary)
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -453,125 +434,434 @@ private struct PlayerLookPicker: View {
     }
 }
 
-/// A tiny drawing of the full player: the glow, the sleeve with its record, the waveform and the play button.
+/// A tiny drawing of the full player: cover, title, artist and progress bar on the background color.
 private struct PlayerPreview: View {
     let color: Color
-    private static let bars: [CGFloat] = [6, 10, 7, 13, 9, 15, 11, 8, 12, 6, 10, 7, 5, 4]
 
     var body: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(Color.ink)
+            .fill(LinearGradient(colors: [color, color.mix(with: .black, by: 0.45)], startPoint: .top, endPoint: .bottom))
             .overlay {
-                Rectangle()
-                    .fill(RadialGradient(colors: [color, color.opacity(0)], center: UnitPoint(x: 0.3, y: 0.15),
-                                         startRadius: 2, endRadius: 120))
-            }
-            .overlay {
-                VStack(spacing: 8) {
-                    ZStack(alignment: .leading) {
-                        Circle()
-                            .fill(Color(white: 0.06))
-                            .overlay { Circle().strokeBorder(Color.pulse, lineWidth: 1.5).frame(width: 12, height: 12) }
-                            .frame(width: 34, height: 34)
-                            .offset(x: 16)
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.5)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 36, height: 36)
-                            .shadow(color: .black.opacity(0.55), radius: 3, x: 2, y: 2)
-                    }
-                    .frame(width: 52, alignment: .leading)
-                    HStack(spacing: 2) {
-                        ForEach(Self.bars.indices, id: \.self) { i in
-                            Capsule()
-                                .fill(i < 6 ? Color.pulse : Color.white.opacity(0.3))
-                                .frame(width: 2, height: Self.bars[i])
-                        }
-                    }
-                    .frame(height: 15)
-                    Circle().fill(Color.pulse).frame(width: 13, height: 13)
+                VStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(LinearGradient(colors: [.iconTop, .iconBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 38, height: 38)
+                        .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                    Capsule().fill(.white.opacity(0.85)).frame(width: 44, height: 4).padding(.top, 3)
+                    Capsule().fill(.white.opacity(0.45)).frame(width: 30, height: 3)
+                    Capsule().fill(.white.opacity(0.3)).frame(width: 60, height: 2).padding(.top, 3)
                 }
             }
-            .clipShape(.rect(cornerRadius: 16, style: .continuous))
             .animation(.easeInOut(duration: 0.4), value: color)
     }
 }
 
 // MARK: - Tiles
 
-private struct ActionTile: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(Color.pulse)
-                .frame(width: 40, height: 40)
-                .background(Color.pulse.opacity(0.14), in: .circle)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.paper)
-                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.6))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .card()
-        .contentShape(.rect(cornerRadius: 18))
-    }
-}
-
-/// A big number with a tiny label: song counts, storage, plays.
 struct LibraryStat: View {
     let icon: String
     let value: String
     let label: String
+    var chevron = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .bold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.pulse)
             Text(value)
-                .font(.display(30))
-                .foregroundStyle(Color.paper)
+                .font(.title3.bold().monospacedDigit())
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Text(label)
-                .font(.mono(11, .bold))
-                .tracking(1.2)
-                .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.6)
+            HStack(spacing: 3) {
+                Text(label)
+                if chevron {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .card()
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Songs and favorites details
+
+private struct TopSongEntry {
+    let track: Track
+    let seconds: Double
+    let plays: Int
+}
+
+/// Settings → Songs: the three songs played the most, ranked like Top Songs.
+private struct TopSongsSheet: View {
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+
+    private var top: [TopSongEntry] {
+        let byName = Dictionary(player.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
+        let all = player.stats.songs.compactMap { pair -> TopSongEntry? in
+            guard let track = byName[pair.key] else { return nil }
+            return TopSongEntry(track: track, seconds: pair.value,
+                                plays: player.stats.songPlays[pair.key] ?? 0)
+        }
+        return Array(all.sorted {
+            $0.plays != $1.plays ? $0.plays > $1.plays : $0.seconds > $1.seconds
+        }.prefix(3))
+    }
+
+    var body: some View {
+        // Worked out once per redraw, not again for every row.
+        let top = self.top
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if top.isEmpty {
+                        ContentUnavailableView("No Plays Yet", systemImage: "chart.bar.fill",
+                                               description: Text("Play a few songs and your top 3 show up here."))
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else {
+                        SettingsGroup("Most Played") {
+                            SettingsCard {
+                                ForEach(top.indices, id: \.self) { i in
+                                    if i > 0 { Divider().padding(.leading, 86) }
+                                    let song = top[i]
+                                    Button {
+                                        Haptic.tap()
+                                        player.play(song.track, in: top.map(\.track))
+                                        dismiss()
+                                    } label: {
+                                        TopSongRow(rank: i + 1, song: song)
+                                    }
+                                    .buttonStyle(CardPressStyle())
+                                    .accessibilityHint("Plays this song")
+                                }
+                            }
+                        }
+                        Text("A play counts after 30 seconds, or near the end of a shorter song.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 30)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Top Songs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                }
+            }
+        }
+        .tint(.pulse)
+        .presentationDetents([.medium, .large])
+        // Count the song that's playing right now before ranking.
+        .onAppear { player.logListening() }
+    }
+}
+
+private struct TopSongRow: View {
+    let rank: Int
+    let song: TopSongEntry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RankNumber(rank)
+            ArtworkView(url: song.track.url, size: 44, radius: 8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(song.track.title).foregroundStyle(Color.primary)
+                if !song.track.artist.isEmpty {
+                    Text(song.track.artist).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 1) {
+                if song.plays > 0 {
+                    Text(song.plays == 1 ? "1 play" : "\(song.plays) plays")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
+                }
+                Text(StatsView.time(song.seconds)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 10)
+        .contentShape(.rect)
+    }
+}
+
+/// Settings → Favorites: every starred song, in library order.
+private struct FavoritesSheet: View {
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+
+    private var favorites: [Track] { player.tracks.filter { player.isFavorite($0) } }
+
+    var body: some View {
+        // Worked out once per redraw, not again for every row.
+        let favorites = self.favorites
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if favorites.isEmpty {
+                        ContentUnavailableView("No Favorites Yet", systemImage: "star",
+                                               description: Text("Tap the star in the player or a song's ⋯ menu."))
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else {
+                        SettingsGroup("Favorites") {
+                            LazyVStack(spacing: 0) {
+                                ForEach(favorites.indices, id: \.self) { i in
+                                    if i > 0 { Divider().padding(.leading, 56) }
+                                    let track = favorites[i]
+                                    Button {
+                                        Haptic.tap()
+                                        player.play(track, in: favorites)
+                                        dismiss()
+                                    } label: {
+                                        FavoriteSongRow(track: track)
+                                    }
+                                    .buttonStyle(CardPressStyle())
+                                    .accessibilityHint("Plays this song")
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .background(Color(.secondarySystemGroupedBackground),
+                                        in: .rect(cornerRadius: 22, style: .continuous))
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 30)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Favorites")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationSubtitle(favorites.count == 1 ? "1 song" : "\(favorites.count) songs")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                }
+            }
+        }
+        .tint(.pulse)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct FavoriteSongRow: View {
+    let track: Track
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(url: track.url, size: 44, radius: 8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title).foregroundStyle(Color.primary)
+                if !track.artist.isEmpty {
+                    Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            Image(systemName: "star.fill")
+                .font(.subheadline)
+                .foregroundStyle(Color.pulse)
+        }
+        .padding(.vertical, 10)
+        .contentShape(.rect)
     }
 }
 
 private struct AboutFooter: View {
     var body: some View {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "2.0"
+        let version = info?["CFBundleShortVersionString"] as? String ?? "3.0.6"
         VStack(spacing: 8) {
             Image("AppLogo")
                 .resizable()
                 .frame(width: 56, height: 56)
                 .clipShape(.rect(cornerRadius: 13, style: .continuous))
                 .accessibilityHidden(true)
-            Text("PULSE").font(.display(26)).tracking(1.5)
-            Text("Version \(version)")
-                .font(.mono(11, .medium))
-                .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.6))
+            Text("Pulse").font(.headline)
+            Text("Version \(version)").font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - Storage
+
+private struct StorageEntry: Identifiable {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let colors: [Color]
+    let barColor: Color
+    let bytes: Int64
+
+    var id: String { title }
+}
+
+/// Settings → Storage: what Pulse keeps on disk, split by songs, covers, lyrics and small app data.
+private struct StorageSheet: View {
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var breakdown: StorageBreakdown?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if let b = breakdown {
+                        let list = Self.entries(b)
+                        StorageHero(total: b.total, summary: Self.summary(b), parts: list)
+                        SettingsGroup("Breakdown") {
+                            SettingsCard {
+                                ForEach(list.indices, id: \.self) { i in
+                                    if i > 0 { CardDivider() }
+                                    StorageRow(entry: list[i])
+                                }
+                            }
+                        }
+                        Text("Covers and lyrics come back by themselves when a song plays. Deleting a song frees its file, cover and lyrics.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    } else {
+                        ProgressView("Checking…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 60)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 30)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Storage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                }
+            }
+        }
+        .tint(.pulse)
+        .task { breakdown = await player.storageBreakdown() }
+    }
+
+    private static func summary(_ b: StorageBreakdown) -> String {
+        "\(b.songCount == 1 ? "1 song" : "\(b.songCount) songs") plus covers, lyrics and app data"
+    }
+
+    private static func entries(_ b: StorageBreakdown) -> [StorageEntry] {
+        [
+            StorageEntry(title: "Songs", subtitle: b.songCount == 1 ? "1 file" : "\(b.songCount) files",
+                         icon: "music.note", colors: [.iconTop, .iconBottom], barColor: .iconTop, bytes: b.songs),
+            StorageEntry(title: "Cover Art", subtitle: "Saved covers for the list",
+                         icon: "photo.fill", colors: [.orange, .yellow], barColor: .orange, bytes: b.artwork),
+            StorageEntry(title: "Lyrics", subtitle: "Timed and plain lyrics, kept offline",
+                         icon: "text.quote", colors: [.teal, .blue], barColor: .teal, bytes: b.lyrics),
+            StorageEntry(title: "App Data", subtitle: "Queue and song list",
+                         icon: "doc.text.fill", colors: [.gray, .secondary], barColor: .gray, bytes: b.data),
+        ]
+    }
+}
+
+private struct StorageRow: View {
+    let entry: StorageEntry
+
+    var body: some View {
+        HStack(spacing: 14) {
+            IconTile(systemImage: entry.icon, colors: entry.colors)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title)
+                Text(entry.subtitle).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Text(entry.bytes.formatted(.byteCount(style: .file)))
+                .font(.body.weight(.semibold).monospacedDigit())
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The big total and the little colored bar that shows how the categories compare.
+private struct StorageHero: View {
+    let total: Int64
+    let summary: String
+    let parts: [StorageEntry]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Used by Pulse", systemImage: "internaldrive.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(total.formatted(.byteCount(style: .file)))
+                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            Text(summary)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white.opacity(0.75))
+            StorageBar(parts: parts, total: total)
+                .padding(.top, 12)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(LinearGradient(colors: [.iconTop, .iconBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(.white.opacity(0.12)).frame(width: 160, height: 160).offset(x: 50, y: -70)
+                }
+                .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct StorageBar: View {
+    let parts: [StorageEntry]
+    let total: Int64
+
+    var body: some View {
+        GeometryReader { g in
+            let shown = parts.filter { $0.bytes > 0 }
+            let gap: CGFloat = shown.count > 1 ? 3 : 0
+            let free = max(g.size.width - gap * CGFloat(max(shown.count - 1, 0)), 0)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.22))
+                HStack(spacing: gap) {
+                    ForEach(shown) { p in
+                        Capsule()
+                            .fill(p.barColor)
+                            .frame(width: max(3, free * CGFloat(p.bytes) / CGFloat(max(total, 1))))
+                    }
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Import review
+
