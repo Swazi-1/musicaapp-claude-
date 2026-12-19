@@ -9,7 +9,6 @@ struct StatsView: View {
     @Environment(Player.self) private var player
     @State private var confirmReset = false
     @State private var songInfo: Track?
-    @State private var showWrapped = false
 
     var body: some View {
         let s = player.stats
@@ -24,7 +23,6 @@ struct StatsView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Listening Stats")
         .sheet(item: $songInfo) { SongStatsView(track: $0) }
-        .fullScreenCover(isPresented: $showWrapped) { WrappedView(initial: .allTime).environment(player) }
         // Count the song that's playing right now too.
         .onAppear { player.logListening() }
     }
@@ -64,27 +62,6 @@ struct StatsView: View {
         func cover(_ artist: String) -> URL? { artistCover[artist]?.url }
 
         return VStack(alignment: .leading, spacing: 28) {
-            Button { showWrapped = true } label: {
-                HStack(spacing: 14) {
-                    IconTile(systemImage: "sparkles", colors: [.iconTop, .iconBottom])
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Your Wrapped")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Text("Replay your top songs and artists anytime")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(14)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(CardPressStyle())
-
             StatsHero(seconds: s.seconds, since: s.since, week: week, average: weekTotal / avgDays,
                       change: tracked >= 14 && lastWeek >= 60 ? (weekTotal - lastWeek) / lastWeek : nil)
 

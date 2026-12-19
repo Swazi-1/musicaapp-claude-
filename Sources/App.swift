@@ -116,8 +116,6 @@ struct RootView: View {
                 showMonthlyWrapped()
             }
             .modifier(DeleteConfirm(active: !showNow))
-            .modifier(AddToPlaylistHost(active: !showNow))
-            .modifier(DeleteErrorAlert(active: !showNow))
             // Files an import had to skip, so nothing disappears without a word.
             .alert("Not Everything Was Added", isPresented: Binding(get: { player.importNotice != nil },
                                                                    set: { if !$0 { player.importNotice = nil } })) {
@@ -281,12 +279,6 @@ struct LibraryView: View {
                     // White like Apple Music's bar icons; only + keeps the accent color.
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                         .tint(.primary)
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { PlaylistsView() } label: {
-                        Label("Playlists", systemImage: "music.note.list")
-                    }
-                    .tint(.primary)
                 }
                 ToolbarItem {
                     Menu {
@@ -546,7 +538,6 @@ struct TrackActions: View {
         Section {
             Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(track); Haptic.success() }
             Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(track); Haptic.success() }
-            Button("Add to Playlist…", systemImage: "music.note.list") { player.playlistTrack = track }
         }
         Section {
             Button(fav ? "Unfavorite" : "Favorite", systemImage: fav ? "star.slash" : "star.fill") {
@@ -569,22 +560,6 @@ struct DeleteSongButton: View {
     var body: some View {
         Button(role: .destructive) { player.pendingDelete = track } label: {
             Label { Text("Delete from Library") } icon: { Image(uiImage: Self.trash) }
-        }
-    }
-}
-
-/// Shows a delete failure on whichever surface is active (library or full-screen player).
-struct DeleteErrorAlert: ViewModifier {
-    @Environment(Player.self) private var player
-    let active: Bool
-
-    func body(content: Content) -> some View {
-        content.alert("Couldn't Delete Song",
-                      isPresented: Binding(get: { active && player.deleteError != nil },
-                                           set: { if !$0 { player.deleteError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(player.deleteError ?? "")
         }
     }
 }
@@ -907,8 +882,6 @@ struct NowPlayingView: View {
         .sheet(item: $choosingLyrics) { LyricsChooser(track: $0) }
         .background(StatusBarOwner())
         .modifier(DeleteConfirm(active: true))
-        .modifier(DeleteErrorAlert(active: true))
-        .modifier(AddToPlaylistHost(active: true))
         .onAppear { drag = 0; closing = false }
         .onChange(of: player.current) { _, now in
             if now == nil { isPresented = false }

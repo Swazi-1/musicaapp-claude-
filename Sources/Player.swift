@@ -431,14 +431,9 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     private(set) var upNext: [Track] = []
     /// Set by any Delete button; the confirmation dialog reads it.
     var pendingDelete: Track?
-    /// Set if removing a song file fails; RootView shows an alert.
-    var deleteError: String?
-    /// Set by a song's ⋯ → Add to Playlist…; AddToPlaylistHost shows the sheet.
-    var playlistTrack: Track?
     /// Set by a song's ⋯ → Song Stats; the library shows the sheet.
     var infoTrack: Track?
     private(set) var stats = ListenStats.load()
-    private(set) var playlists = Playlist.load()
     /// Set after an import that skipped files (a format Pulse can't play, a failed copy); the library shows it once.
     var importNotice: String?
 
@@ -474,9 +469,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     nonisolated private static let saver = DispatchQueue(label: "Pulse.queue-save", qos: .utility)
     nonisolated private static let queueURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("queue.json", isDirectory: false)
-    @ObservationIgnored private var tracksByName: [String: Track] = [:]
     @ObservationIgnored private let statsWriter = LatestWriter<ListenStats>(queue: Player.saver) { $0.save() }
-    @ObservationIgnored private let playlistsWriter = LatestWriter<[Playlist]>(queue: Player.saver) { Playlist.save($0) }
     @ObservationIgnored private let queueWriter = LatestWriter<QueueSnapshot>(queue: Player.saver) { $0.write(to: Player.queueURL) }
     @ObservationIgnored private var positionTask: Task<Void, Never>?
     /// Seconds already counted towards a play for the song restored at launch, so a relaunch mid-song doesn't count it twice.
@@ -573,7 +566,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         if let data = try? Data(contentsOf: libraryFile),
            let items = try? JSONDecoder().decode([SavedTrack].self, from: data) {
             tracks = items.map { Track(url: dir.appendingPathComponent($0.name, isDirectory: false), title: $0.title, artist: $0.artist, added: $0.added) }
-            rebuildTracksByName()
             syncAfterLibraryChange()
             restore()
         }
@@ -671,10 +663,8 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             let favoriteCount = favorites.count
             favorites.subtract(names)
             if favorites.count != favoriteCount { saveFavorites() }
-            prunePlaylists(removing: names)
             saveStats()
             if let t = pendingDelete, names.contains(t.url.lastPathComponent) { pendingDelete = nil }
-            if let t = playlistTrack, names.contains(t.url.lastPathComponent) { playlistTrack = nil }
             if let t = infoTrack, names.contains(t.url.lastPathComponent) { infoTrack = nil }
         }
         let fresh = urls.filter { !before.contains($0) || refresh.contains($0.lastPathComponent) }
@@ -714,7 +704,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         let byURL = Dictionary(list.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
         let fixed = { (t: Track) -> Track in byURL[t.url] ?? t }
         tracks = list
-        rebuildTracksByName()
         context = context?.map(fixed)
         shuffled = shuffled.map(fixed)
         upNext = upNext.map(fixed)
@@ -724,7 +713,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             updateNowPlaying()
         }
         if let t = pendingDelete { pendingDelete = byURL[t.url] }
-        if let t = playlistTrack { playlistTrack = byURL[t.url] }
         if let t = infoTrack { infoTrack = byURL[t.url] }
     }
 
@@ -809,7 +797,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         let queue = queueFile
         let library = libraryFile
         let lyricsIndex = LyricsIndex.file
-        let playlistFile = Playlist.file
         return await Task.detached(priority: .utility) {
             var b = StorageBreakdown()
             let files = Self.audioFiles(in: music) ?? []
@@ -817,7 +804,7 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             b.songs = files.reduce(Int64(0)) { $0 + Self.bytes(of: $1) }
             b.artwork = Self.bytes(in: art)
             b.lyrics = Self.bytes(in: lyrics)
-            b.data = Self.bytes(of: queue) + Self.bytes(of: library) + Self.bytes(of: ListenStats.file) + Self.bytes(of: lyricsIndex) + Self.bytes(of: playlistFile)
+            b.data = Self.bytes(of: queue) + Self.bytes(of: library) + Self.bytes(of: ListenStats.file) + Self.bytes(of: lyricsIndex)
             return b
         }.value
     }
@@ -1022,7 +1009,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             do {
                 try fm.removeItem(at: t.url)
             } catch {
-                deleteError = "“\(t.title)” couldn’t be deleted. \(error.localizedDescription)"
                 return
             }
         }
@@ -1037,13 +1023,10 @@ final class Player: NSObject, AVAudioPlayerDelegate {
             let o = order
             if let i = o.firstIndex(where: { $0.url == t.url }) { anchor = i > 0 ? o[i - 1] : nil }
         }
-        let fileName = t.url.lastPathComponent
         tracks.removeAll { $0.url == t.url }
-        tracksByName.removeValue(forKey: fileName)
-        if favorites.remove(fileName) != nil { saveFavorites() }
-        prunePlaylists(removing: [fileName])
+        if favorites.remove(t.url.lastPathComponent) != nil { saveFavorites() }
         // Its own plays and times go too, so a later song with the same file name starts from zero.
-        stats.forgetSong(fileName)
+        stats.forgetSong(t.url.lastPathComponent)
         saveStats()
         LyricsStore.forget(t.url.lastPathComponent)
         LyricsIndex.shared.forget(t.url.lastPathComponent)
@@ -1101,90 +1084,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
     // MARK: Queue
 
     func playNext(_ t: Track) { upNext.insert(t, at: 0); replan() }
-    // MARK: Playlists
-
-    private func rebuildTracksByName() {
-        tracksByName = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
-    }
-
-    func tracks(in playlist: Playlist) -> [Track] {
-        if tracksByName.isEmpty, !tracks.isEmpty { rebuildTracksByName() }
-        return playlist.tracks.compactMap { tracksByName[$0] }
-    }
-
-    @discardableResult
-    func createPlaylist(name: String, with initialTracks: [Track] = []) -> Playlist {
-        let p = Playlist(name: name, tracks: initialTracks.map { $0.url.lastPathComponent })
-        playlists.append(p)
-        savePlaylists()
-        return p
-    }
-
-    func renamePlaylist(_ id: UUID, to name: String) {
-        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
-        playlists[i].name = name
-        savePlaylists()
-    }
-
-    func deletePlaylist(_ id: UUID) {
-        let before = playlists.count
-        playlists.removeAll { $0.id == id }
-        if playlists.count != before { savePlaylists() }
-    }
-
-    func addToPlaylist(_ track: Track, playlistID: UUID) {
-        guard let i = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
-        let name = track.url.lastPathComponent
-        guard !playlists[i].tracks.contains(name) else { return }
-        playlists[i].tracks.append(name)
-        savePlaylists()
-    }
-
-    func removeFromPlaylist(_ track: Track, playlistID: UUID) {
-        guard let i = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
-        let name = track.url.lastPathComponent
-        let before = playlists[i].tracks.count
-        playlists[i].tracks.removeAll { $0 == name }
-        if playlists[i].tracks.count != before { savePlaylists() }
-    }
-
-    func setPlaylistTracks(_ id: UUID, names: Set<String>) {
-        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
-        // Keep existing order for songs already in the playlist, then append newly selected ones in library order.
-        var ordered = playlists[i].tracks.filter { names.contains($0) }
-        let existing = Set(ordered)
-        for t in tracks {
-            let name = t.url.lastPathComponent
-            if names.contains(name), !existing.contains(name) { ordered.append(name) }
-        }
-        playlists[i].tracks = ordered
-        savePlaylists()
-    }
-
-    func moveTracks(in id: UUID, from source: IndexSet, to destination: Int) {
-        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
-        // Only reorder tracks that currently exist in the library so missing files don't scramble indices.
-        var visible = tracks(in: playlists[i]).map { $0.url.lastPathComponent }
-        visible.move(fromOffsets: source, toOffset: destination)
-        let visibleSet = Set(visible)
-        let missing = playlists[i].tracks.filter { !visibleSet.contains($0) }
-        playlists[i].tracks = visible + missing
-        savePlaylists()
-    }
-
-    private func prunePlaylists(removing names: Set<String>) {
-        guard !names.isEmpty, !playlists.isEmpty else { return }
-        var changed = false
-        for i in playlists.indices {
-            let before = playlists[i].tracks.count
-            playlists[i].tracks.removeAll { names.contains($0) }
-            if playlists[i].tracks.count != before { changed = true }
-        }
-        if changed { savePlaylists() }
-    }
-
-    private func savePlaylists() { playlistsWriter.submit(playlists) }
-
     func addToQueue(_ t: Track) { upNext.append(t); replan() }
     func moveQueue(_ from: IndexSet, _ to: Int) { upNext.move(fromOffsets: from, toOffset: to); replan() }
     func clearQueue() { upNext.removeAll(); replan() }
@@ -1849,7 +1748,6 @@ final class Player: NSObject, AVAudioPlayerDelegate {
         d.set(listenedThisSong, forKey: "listenedSeconds")
         d.set(current?.url.lastPathComponent, forKey: "listenedSong")
         saveQueue(flush: flush)
-        if flush { playlistsWriter.flush() }
     }
 
     /// Keeps the saved position close while playing, so a background kill doesn't lose hours of a long book.
@@ -2105,12 +2003,6 @@ final class LatestWriter<Value: Sendable>: @unchecked Sendable {
         }
         if idle { queue.async { self.drain() } }
         if flush { queue.sync { self.drain() } }
-    }
-
-    /// Waits for any pending write without enqueueing a redundant one.
-    func flush() {
-        let hasPending = lock.withLock { pending != nil }
-        if hasPending { queue.sync { self.drain() } }
     }
 
     private func drain() {
